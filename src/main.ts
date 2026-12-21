@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { API_DEFAULT_VERSION, API_PREFIX, configureApp } from './app.setup';
 import { AppConfigService } from './config/app-config.service';
+import { mountPos } from './pos/pos.bootstrap';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -13,6 +14,8 @@ async function bootstrap(): Promise<void> {
     rawBody: true,
   });
   configureApp(app);
+  // API del punto de venta (Express) en /api/pos, antes de que NestJS registre sus rutas.
+  await mountPos(app);
 
   const config = app.get(AppConfigService);
   const port = config.get('PORT');

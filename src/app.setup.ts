@@ -33,7 +33,8 @@ export function configureApp(app: NestExpressApplication): void {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key'],
+    // Authorization: el punto de venta (/api/pos) usa tokens Bearer en lugar de la cookie del panel.
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key', 'Authorization'],
     maxAge: 600,
   });
 

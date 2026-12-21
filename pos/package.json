@@ -1,0 +1,5 @@
+{
+  "//": "Módulos ESM del punto de venta (montados en la API de NestJS bajo /api/pos).",
+  "type": "module",
+  "private": true
+}

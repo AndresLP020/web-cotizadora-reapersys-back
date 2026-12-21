@@ -30,6 +30,8 @@ COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=prod-deps --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/backend/package.json ./backend/package.json
 COPY --from=build --chown=node:node /app/backend/dist ./backend/dist
+# API del punto de venta (módulos ESM cargados por dist/pos/pos.bootstrap.js).
+COPY --from=build --chown=node:node /app/backend/pos ./backend/pos
 WORKDIR /app/backend
 # Sin privilegios de root.
 USER node

@@ -25,6 +25,8 @@ export const PERMISSIONS = [
   'billing:write',
   /** Moderar los comentarios de clientes antes de publicarlos. */
   'testimonials:manage',
+  /** Negocios del punto de venta (SaaS): alta, suspensión, administradores, usuarios y contraseña del modo admin. */
+  'pos:manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 

@@ -2,7 +2,7 @@
   "name": "@reapersys/backend",
   "version": "0.1.0",
   "private": true,
-  "description": "API REST de ReaperSys (NestJS + MongoDB).",
+  "description": "API REST de ReaperSys (NestJS + MongoDB) con la API del punto de venta en /api/pos.",
   "scripts": {
     "build": "nest build",
     "dev": "nest start --watch",
@@ -18,7 +18,8 @@
     "preuser:create": "nest build",
     "user:create": "node dist/security/create-user.cli.js",
     "predb:indexes": "nest build",
-    "db:indexes": "node dist/database/create-indexes.cli.js"
+    "db:indexes": "node dist/database/create-indexes.cli.js",
+    "test:pos": "node --test pos/test/"
   },
   "jest": {
     "moduleFileExtensions": [
@@ -50,6 +51,7 @@
     "class-validator": "^0.15.1",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
+    "express": "^5.1.0",
     "helmet": "^8.3.0",
     "mongoose": "^9.11.2",
     "nodemailer": "^10.1.7",

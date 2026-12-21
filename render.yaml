@@ -63,3 +63,20 @@ services:
         value: 1,7,15
       - key: BILLING_REMINDER_HOUR
         value: "9"
+      # --- Punto de venta (/api/pos) ---
+      # URI de la base del POS (opcional; sin ella se usa MONGODB_URI con la base "pos").
+      - key: POS_MONGODB_URI
+        sync: false
+      - key: POS_AUTH_SECRET
+        generateValue: true
+      # Solo para la primera migración a multi-negocio (negocio inicial); después se usa el panel.
+      - key: POS_NEGOCIO_INICIAL
+        value: El Pollito Mixteco
+      - key: POS_LOGIN_USER
+        value: admin
+      - key: POS_LOGIN_PASSWORD
+        sync: false
+      - key: POS_ADMIN_PASSWORD
+        sync: false
+      - key: POS_APP_TZ
+        value: America/Mexico_City

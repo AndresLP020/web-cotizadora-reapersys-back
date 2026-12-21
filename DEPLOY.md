@@ -74,3 +74,22 @@ y `API_INTERNAL_URL=https://<tu-servicio>.onrender.com/api/v1`, y redepliega (ve
 1. Cuenta en https://resend.com → **Domains** → agrega tu dominio y crea los registros DNS que indica.
 2. **API Keys** → crea una clave y ponla en `RESEND_API_KEY`; cambia `EMAIL_PROVIDER` a `resend`.
 3. Sin dominio verificado, Resend solo entrega a tu propio correo: los recordatorios no llegarían a tus clientes.
+
+## 6. Punto de venta (`/api/pos`) — plataforma multi-negocio
+
+La API del punto de venta vive en `pos/` y se monta dentro de esta misma API en `/api/pos`
+(`src/pos/pos.bootstrap.ts`). No requiere otro servicio en Render.
+
+- **Negocios (SaaS):** se administran en el panel → **Negocios POS** (`/admin/punto-de-venta`, permiso `pos:manage`:
+  propietarios y administradores). Ahí se crea cada negocio con su administrador, sus usuarios y la contraseña del
+  modo administrador; también se suspende el acceso. Cada negocio guarda sus datos en su propia base (`pos_<identificador>`).
+- **Cuentas:** el usuario (correo o nombre de usuario) es único en toda la plataforma; al iniciar sesión el POS sabe a qué
+  negocio pertenece. Los negocios y las cuentas viven en la base `POS_PLATAFORMA_DB_NAME` (`pos_plataforma`).
+- **Migración del POS anterior:** la primera vez que arranca, si no hay negocios, convierte la base del POS original
+  (`POS_MONGODB_DB_NAME`, o la de `POS_MONGODB_URI`) en el negocio `POS_NEGOCIO_INICIAL`: `POS_LOGIN_USER`/`POS_LOGIN_PASSWORD`
+  pasan a ser su administrador, `POS_ADMIN_PASSWORD` su contraseña del modo administrador y los usuarios de Configuración sus
+  cuentas. Después esas variables ya no se usan.
+- **Obligatoria en producción:** `POS_AUTH_SECRET` (firma de sesiones). Ver `.env.example`.
+- **Impresión directa:** `/api/pos/tickets/imprimir` solo funciona si la API corre en la PC Windows de la tienda;
+  en Render el frontend usa la impresión del navegador.
+- Pruebas del POS: `npm run test:pos`. Para desactivarlo: `POS_ENABLED=false`.
