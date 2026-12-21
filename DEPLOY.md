@@ -85,10 +85,8 @@ La API del punto de venta vive en `pos/` y se monta dentro de esta misma API en 
   modo administrador; también se suspende el acceso. Cada negocio guarda sus datos en su propia base (`pos_<identificador>`).
 - **Cuentas:** el usuario (correo o nombre de usuario) es único en toda la plataforma; al iniciar sesión el POS sabe a qué
   negocio pertenece. Los negocios y las cuentas viven en la base `POS_PLATAFORMA_DB_NAME` (`pos_plataforma`).
-- **Migración del POS anterior:** la primera vez que arranca, si no hay negocios, convierte la base del POS original
-  (`POS_MONGODB_DB_NAME`, o la de `POS_MONGODB_URI`) en el negocio `POS_NEGOCIO_INICIAL`: `POS_LOGIN_USER`/`POS_LOGIN_PASSWORD`
-  pasan a ser su administrador, `POS_ADMIN_PASSWORD` su contraseña del modo administrador y los usuarios de Configuración sus
-  cuentas. Después esas variables ya no se usan.
+- **Sin cuentas automáticas:** al arrancar no se crea ningún negocio ni cuenta; todos se dan de alta desde el panel.
+- **Servidor:** el mismo de `MONGODB_URI` (o `POS_MONGODB_URI`, si el POS vive en otro). Cada negocio en su propia base.
 - **Obligatoria en producción:** `POS_AUTH_SECRET` (firma de sesiones). Ver `.env.example`.
 - **Impresión directa:** `/api/pos/tickets/imprimir` solo funciona si la API corre en la PC Windows de la tienda;
   en Render el frontend usa la impresión del navegador.

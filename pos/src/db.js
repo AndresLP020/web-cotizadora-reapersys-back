@@ -4,21 +4,17 @@ import { contextoActual } from './contexto.js';
 /**
  * Conexión base del punto de venta. Usa una instancia de mongoose propia (ver mongoose.js).
  *
- * - POS_MONGODB_URI: URI propia del POS (p. ej. la base que ya usaba el POS en Atlas). Opcional.
- * - Sin ella se reutiliza MONGODB_URI de la API.
- * - POS_MONGODB_DB_NAME: base del POS original (un solo negocio). Al migrar a multi-negocio, sus datos
- *   pasan a ser los del negocio inicial. Por defecto "pos" (o la indicada en POS_MONGODB_URI).
- * Cada negocio nuevo tiene su propia base (pos_<identificador>) en el mismo servidor.
+ * - Servidor: POS_MONGODB_URI (opcional, si el POS vive en otro servidor) o, si no, MONGODB_URI de la API.
+ * - Base de control (POS_PLATAFORMA_DB_NAME, por defecto "pos_plataforma"): negocios y cuentas de acceso.
+ * - Cada negocio tiene su propia base (pos_<identificador>) en el mismo servidor: sus datos quedan aislados.
  */
-export async function conectarMongo() {
-  const uriPropia = process.env.POS_MONGODB_URI?.trim();
-  const uri = uriPropia || process.env.MONGODB_URI?.trim();
-  if (!uri) throw new Error('Falta MONGODB_URI (o POS_MONGODB_URI) para el punto de venta.');
-  // Con URI propia se respeta la base indicada en ella, salvo que se defina POS_MONGODB_DB_NAME.
-  const dbName = process.env.POS_MONGODB_DB_NAME?.trim() || (uriPropia ? undefined : 'pos');
+export const DB_PLATAFORMA = (process.env.POS_PLATAFORMA_DB_NAME || 'pos_plataforma').trim();
 
+export async function conectarMongo() {
+  const uri = process.env.POS_MONGODB_URI?.trim() || process.env.MONGODB_URI?.trim();
+  if (!uri) throw new Error('Falta MONGODB_URI (o POS_MONGODB_URI) para el punto de venta.');
   if (mongoose.connection.readyState === 1) return;
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000, ...(dbName ? { dbName } : {}) });
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 15000, dbName: DB_PLATAFORMA });
 }
 
 /** Base de datos de un negocio (las conexiones comparten el mismo cliente y se reutilizan). */

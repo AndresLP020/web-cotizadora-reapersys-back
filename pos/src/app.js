@@ -6,11 +6,11 @@ import express from 'express';
 import mongoose from './mongoose.js';
 
 import { conectarMongo } from './db.js';
-import { ADMIN_PASSWORD, LOGIN_PASSWORD, LOGIN_USER, requireAdmin, requireAuth } from './auth.js';
+import { requireAdmin, requireAuth } from './auth.js';
 import { ejecutarEnNegocio } from './contexto.js';
 import { PERMISOS_PROPIETARIO, normalizarPermisos } from './permisos.js';
 import * as plataforma from './plataforma.js';
-import { buscarCuentaYNegocio, contextoDeNegocio, migrarNegocioInicial } from './plataforma.js';
+import { buscarCuentaYNegocio, contextoDeNegocio } from './plataforma.js';
 import productosRouter from './routes/productos.js';
 import ventasRouter from './routes/ventas.js';
 import categoriasRouter from './routes/categorias.js';
@@ -111,11 +111,10 @@ export function crearPosApp() {
   return app;
 }
 
-/** Conecta la base del POS y, la primera vez, convierte el POS original en el primer negocio de la plataforma. */
+/** Conecta el punto de venta a MongoDB. No crea negocios ni cuentas: se dan de alta desde el panel. */
 export async function iniciarPos() {
   await conectarMongo();
   console.log('[pos] Conectado a MongoDB:', mongoose.connection.name);
-  await migrarNegocioInicial({ loginUser: LOGIN_USER, loginPassword: LOGIN_PASSWORD, adminPassword: ADMIN_PASSWORD });
 }
 
 export async function detenerPos() {

@@ -6,18 +6,19 @@
  * - Las cuentas tienen un usuario único en toda la plataforma (correo o nombre de usuario): al iniciar sesión
  *   se sabe a qué negocio pertenecen sin pedir un código de negocio.
  *
- * Los negocios, sus administradores y la contraseña del modo administrador se gestionan desde el panel
- * administrativo de la cotizadora (API de NestJS → src/pos/pos-platform.service.ts).
+ * Los negocios, sus administradores y la contraseña del modo administrador se crean y gestionan solo desde el
+ * panel administrativo de la cotizadora (API de NestJS → src/pos/pos-platform.service.ts): al arrancar no se
+ * crea ningún negocio ni cuenta.
  */
 import mongoose from './mongoose.js';
-import { conexionDeBase } from './db.js';
+import { conexionDeBase, DB_PLATAFORMA } from './db.js';
 import { ejecutarEnNegocio } from './contexto.js';
-import { hashPassword, esHash } from './auth.js';
+import { hashPassword } from './auth.js';
 import { migrarDatos } from './migraciones.js';
 import { normalizarPermisos } from './permisos.js';
 import { HttpError, texto } from './utils.js';
 
-const DB_PLATAFORMA = (process.env.POS_PLATAFORMA_DB_NAME || 'pos_plataforma').trim();
+
 export const MIN_PASSWORD = 8;
 const USUARIO_RE = /^[a-z0-9][a-z0-9._@+-]{2,99}$/;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
@@ -50,8 +51,6 @@ const negocioSchema = new mongoose.Schema(
     estado: { type: String, enum: ESTADOS, default: 'activo' },
     /** Contraseña del "Modo administrador" (hash scrypt). */
     adminPassword: { type: String, default: '' },
-    /** Solo el negocio migrado del POS original trae sus logos de ticket por defecto. */
-    logosIniciales: { type: Boolean, default: false },
   },
   { timestamps: true, collection: 'negocios' }
 );
@@ -392,70 +391,4 @@ export async function eliminarCuenta(cuentaId, { negocioId } = {}) {
   }
   await Cuenta.deleteOne({ _id: c._id });
   return vistaCuenta(c);
-}
-
-// ---------------------------------------------------------------------------
-// Migración del POS de un solo negocio
-// ---------------------------------------------------------------------------
-
-/**
- * La primera vez que arranca la plataforma, convierte el POS original (un solo negocio, configurado con
- * variables de entorno) en el primer negocio: sus datos se quedan en la base original, el usuario principal
- * (POS_LOGIN_USER / POS_LOGIN_PASSWORD) pasa a ser su administrador, POS_ADMIN_PASSWORD la contraseña del
- * modo administrador y los usuarios creados en Configuración se convierten en cuentas del negocio.
- */
-export async function migrarNegocioInicial({ loginUser, loginPassword, adminPassword }) {
-  const { Negocio, Cuenta } = modelos();
-  await Promise.all([Negocio.init(), Cuenta.init()]);
-  if ((await Negocio.estimatedDocumentCount()) > 0) return null;
-
-  const dbName = mongoose.connection.name;
-  const db = mongoose.connection.db;
-  const conDatos = (await db.listCollections({}, { nameOnly: true }).toArray()).length > 0;
-  const enProduccion = process.env.NODE_ENV === 'production';
-  // En producción solo se crea si hay datos que conservar o credenciales configuradas.
-  if (enProduccion && !conDatos && !loginPassword) return null;
-
-  const nombre = (process.env.POS_NEGOCIO_INICIAL || 'El Pollito Mixteco').trim();
-  const slug = slugDe(process.env.POS_NEGOCIO_INICIAL_SLUG || nombre) || 'negocio-inicial';
-  const negocio = await Negocio.create({
-    id: await siguienteId('negocio'),
-    slug,
-    nombre,
-    dbName,
-    adminPassword: adminPassword ? await hashPassword(adminPassword) : '',
-    logosIniciales: true,
-  });
-
-  let migradas = 0;
-  if (loginPassword) {
-    await Cuenta.create({
-      id: await siguienteId('cuenta'),
-      usuario: loginUser,
-      negocioId: negocio.id,
-      nombre: 'Administrador',
-      rol: 'propietario',
-      password: await hashPassword(loginPassword),
-    });
-    migradas++;
-  }
-  // Usuarios creados en Configuración del POS original.
-  const usuarios = conDatos ? await db.collection('usuarios').find().toArray() : [];
-  for (const u of usuarios) {
-    const usuario = String(u.email || '').trim().toLowerCase();
-    if (!usuario || (await Cuenta.exists({ usuario }))) continue;
-    await Cuenta.create({
-      id: await siguienteId('cuenta'),
-      usuario,
-      negocioId: negocio.id,
-      nombre: u.nombre || '',
-      telefono: u.telefono || '',
-      rol: 'empleado',
-      password: esHash(u.password) ? u.password : await hashPassword(String(u.password || '')),
-      permisos: normalizarPermisos(u.permisos),
-    });
-    migradas++;
-  }
-  console.log(`[pos] Negocio inicial "${nombre}" creado (base ${dbName}) con ${migradas} cuenta(s).`);
-  return negocio;
 }

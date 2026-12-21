@@ -5,9 +5,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { armarEscPos, comandosNegrita, decodificarPng1Bit, encabezadoLogo, logoEscPos } from '../src/imprimirTicket.js';
 
-const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'tickets');
-const png80 = fs.readFileSync(path.join(dir, 'pollito-mixteco-ticket-80mm.png'));
-const png58 = fs.readFileSync(path.join(dir, 'pollito-mixteco-ticket-58mm.png'));
+// Logos de ejemplo (PNG de 1 bit, como los que suben los negocios para la impresora térmica).
+const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
+const png80 = fs.readFileSync(path.join(dir, 'logo-ticket-80mm.png'));
+const png58 = fs.readFileSync(path.join(dir, 'logo-ticket-58mm.png'));
 const dataUrl = (b) => 'data:image/png;base64,' + b.toString('base64');
 
 /** Como se armaba el ticket antes del logo. */

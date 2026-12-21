@@ -2,7 +2,6 @@ import crypto from 'crypto';
 import { promisify } from 'util';
 
 const scrypt = promisify(crypto.scrypt);
-const isProd = process.env.NODE_ENV === 'production';
 
 const SECRET = process.env.POS_AUTH_SECRET || crypto.randomBytes(48).toString('hex');
 if (!process.env.POS_AUTH_SECRET) {
@@ -139,14 +138,3 @@ setInterval(() => {
   const ahora = Date.now();
   for (const [k, reg] of intentos) if (reg.reinicio < ahora) intentos.delete(k);
 }, VENTANA_MS).unref();
-
-// ---------------------------------------------------------------------------
-// Credenciales del usuario principal y del modo administrador
-// ---------------------------------------------------------------------------
-
-// Credenciales del POS original (un solo negocio). Solo se usan una vez, para crear el negocio inicial
-// al migrar a la plataforma multi-negocio; después se administran desde el panel de la cotizadora.
-// En desarrollo hay valores por defecto para poder probar.
-export const LOGIN_USER = (process.env.POS_LOGIN_USER || 'admin').trim().toLowerCase();
-export const LOGIN_PASSWORD = (process.env.POS_LOGIN_PASSWORD || (isProd ? '' : 'juanmejia123')).trim();
-export const ADMIN_PASSWORD = (process.env.POS_ADMIN_PASSWORD || (isProd ? '' : 'admin')).trim();
