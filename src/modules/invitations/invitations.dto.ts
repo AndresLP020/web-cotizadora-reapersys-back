@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import {
   GALA_EVENT_TYPES,
   GALA_TEMPLATES,
@@ -79,7 +79,7 @@ const slugField = ({ value }: { value: unknown }) => (typeof value === 'string' 
 
 /** Alta de una invitación de gala desde el editor público (el enlace personalizado es opcional). */
 export class CreateGalaInvitationDto {
-  @ValidateNested() @Type(() => GalaContentDto) gala!: GalaContentDto;
+  @IsDefined({ message: 'Faltan los datos de la invitación.' }) @ValidateNested() @Type(() => GalaContentDto) gala!: GalaContentDto;
 
   @IsOptional()
   @Transform(slugField)
@@ -92,7 +92,7 @@ export class CreateGalaInvitationDto {
 /** Alta desde el editor público. */
 export class CreateInvitationDto {
   @Type(() => Number) @IsIn(INVITATION_TEMPLATES, { message: 'Plantilla inválida.' }) template!: InvitationTemplateId;
-  @ValidateNested() @Type(() => InvitationContentDto) content!: InvitationContentDto;
+  @IsDefined({ message: 'Faltan los datos de la invitación.' }) @ValidateNested() @Type(() => InvitationContentDto) content!: InvitationContentDto;
 }
 
 /** Alta o edición desde el panel administrativo. */
