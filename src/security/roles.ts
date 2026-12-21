@@ -27,6 +27,8 @@ export const PERMISSIONS = [
   'testimonials:manage',
   /** Negocios del punto de venta (SaaS): alta, suspensión, administradores, usuarios y contraseña del modo admin. */
   'pos:manage',
+  /** Invitaciones digitales que se comparten por enlace (/i/[slug]). */
+  'invitations:manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -35,7 +37,7 @@ const READ_ONLY: Permission[] = ['dashboard:read', 'catalog:read', 'quotes:read'
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   owner: new Set(PERMISSIONS),
   admin: new Set(PERMISSIONS.filter((p) => p !== 'users:manage')),
-  sales: new Set<Permission>([...READ_ONLY, 'quotes:write', 'leads:write', 'billing:write', 'testimonials:manage']),
+  sales: new Set<Permission>([...READ_ONLY, 'quotes:write', 'leads:write', 'billing:write', 'testimonials:manage', 'invitations:manage']),
   viewer: new Set<Permission>(READ_ONLY),
 };
 

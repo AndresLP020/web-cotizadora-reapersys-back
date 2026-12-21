@@ -19,6 +19,7 @@ import { BillingModule } from './modules/billing/billing.module';
 import { TestimonialsModule } from './modules/testimonials/testimonials.module';
 import { DigitalModule } from './modules/digital/digital.module';
 import { PosModule } from './pos/pos.module';
+import { InvitationsModule } from './modules/invitations/invitations.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { PosModule } from './pos/pos.module';
     TestimonialsModule,
     DigitalModule,
     PosModule,
+    InvitationsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

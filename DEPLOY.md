@@ -93,3 +93,29 @@ La API del punto de venta vive en `pos/` y se monta dentro de esta misma API en 
 - **Impresión directa:** `/api/pos/tickets/imprimir` solo funciona si la API corre en la PC Windows de la tienda;
   en Render el frontend usa la impresión del navegador.
 - Pruebas del POS: `npm run test:pos`. Para desactivarlo: `POS_ENABLED=false`.
+
+## 7. Invitaciones digitales animadas
+
+Módulo `src/modules/invitations` (sin variables de entorno nuevas):
+
+- **Colecciones (MongoDB):**
+  - `invitations`: `slug` (único), `family` (`fiesta` o `gala`; los documentos sin el campo son de fiesta), `status`
+    (published/draft), `hostKeyHash` (SHA-256 de la clave del anfitrión; la clave nunca se guarda), `createdVia`, `internalNote`, y:
+    - **Fiesta** (8 diseños): `template` (1–8) y `content` (eventoTitulo, festejado, subtitulo, fecha `AAAA-MM-DD`,
+      hora/horaFin `HH:mm`, lugar, direccion, dressCode, notaExtra, colorAcento, textoBoton).
+    - **Gala** (25 diseños: bodas, XV años, bautizos, presentaciones y cumpleaños de gala): `gala` con `plantilla`
+      (p. ej. `boda-arco-floral-azul`; el prefijo es el tipo de evento y debe coincidir con `tipoEvento`), frasePrevia, nombres,
+      subtitulo, fecha, hora (inicio: cuenta regresiva y calendario), `eventos` (1–2 bloques: etiqueta, hora, lugar, direccion),
+      padrinos, vestimenta, versiculo, numeroDestacado, iniciales, colorAcento, mostrarCuentaRegresiva, textoBoton.
+  - `invitation_rsvps`: `invitation`, `name`, `attending`, `guests` (acompañantes), `message`, `ipHash`.
+- **Público:** `POST /api/v1/invitations` y `POST /api/v1/invitations/gala` (editor; 5 por IP cada 10 min; la de gala acepta
+  un enlace personalizado opcional `slug` y responde 409 si ya está ocupado), `GET /api/v1/invitations/:slug`,
+  `POST /api/v1/invitations/:slug/rsvp` (10 por IP cada 10 min), `GET /api/v1/invitations/:slug/host` con la cabecera `X-Host-Key`.
+- **Panel (`invitations:manage`):** listar, detalle con confirmaciones, crear (`POST /admin/invitations` o `/admin/invitations/gala`),
+  editar (`PATCH`, con `content` o `gala` según la familia; una invitación no cambia de familia), nueva clave del anfitrión y eliminar.
+- **Calendario:** `/i/[slug]/calendario` descarga un `.ics`; en las de gala trae un evento por bloque (ceremonia, recepción…),
+  y `?evento=1` o `?evento=2` descarga solo uno. La hora es la del centro de México (UTC−6).
+- **Plantillas de gala (frontend):** `src/features/presentaciones/invitaciones/plantillas/gala/`. Los 25 componentes se generaron
+  del HTML aprobado; `samples.ts` guarda los datos de ejemplo con los que cada uno se ve idéntico a su referencia (galería y
+  punto de partida del editor) y qué campos muestra cada diseño. Para regenerarlas desde los HTML
+  de referencia o comprobar que siguen idénticas, ver `web-cotizadora-reapersys-front/scripts/invitaciones-gala/README.md`.
