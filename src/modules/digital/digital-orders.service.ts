@@ -11,17 +11,23 @@ import { type DigitalOrder, type DigitalOrderField, type DigitalOrderPhoto, Lead
 import {
   FIELD_LABELS,
   FIELD_MAX_LENGTH,
+  FIELD_MAX_LINES,
+  MAX_ORDER_AUDIO_BYTES,
   MAX_ORDER_PHOTO_BYTES,
   MAX_ORDER_PHOTOS,
   NFC_AUDIENCE_LABELS,
   NFC_INCLUDE_LABELS,
   NFC_QUOTE_ONLY_TIER,
+  ORDER_AUDIO_BUCKET,
+  ORDER_AUDIO_TYPES,
   ORDER_PHOTO_TYPES,
   ORDER_PHOTOS_BUCKET,
+  SITE_RENDERED_TEMPLATES,
 } from './digital.constants';
 import { type CreateDigitalOrderDto, DIGITAL_ORDER_CONSENT_VERSION, type OrderListQuery, type UpdateDigitalOrderDto } from './digital.dto';
+import { DigitalGiftsService } from './digital-gifts.service';
 import { DigitalService } from './digital.service';
-import { sniffImageType } from './link-preview';
+import { sniffAudioType, sniffImageType } from './link-preview';
 import { NfcService } from './nfc.service';
 import { ProductImagesService, type UploadedImage } from './product-images.service';
 import type { TemplateField } from './schemas/digital-template.schema';
@@ -37,7 +43,12 @@ const HTTPS_URL = /^https:\/\/[^\s/$.?#][^\s]*$/i;
  * plantilla pide, en su orden; los obligatorios deben venir; se respetan largos y formatos.
  * Lanza BadRequestException con todos los problemas juntos.
  */
-export function validatePersonalization(fields: TemplateField[], input: Record<string, unknown> | undefined, photoCount: number): DigitalOrderField[] {
+export function validatePersonalization(
+  fields: TemplateField[],
+  input: Record<string, unknown> | undefined,
+  photoCount: number,
+  hasAudio = false,
+): DigitalOrderField[] {
   const values = input ?? {};
   const errors: string[] = [];
   const result: DigitalOrderField[] = [];
@@ -48,8 +59,11 @@ export function validatePersonalization(fields: TemplateField[], input: Record<s
     if (photoCount > max) errors.push(`Puedes subir hasta ${max} fotos.`);
     if (photosField.required && photoCount === 0) errors.push('Sube al menos una foto.');
   }
+  const audioField = fields.find((f) => f.key === 'audio');
+  if (!audioField && hasAudio) errors.push('Esta plantilla no lleva canción en archivo.');
+  if (audioField?.required && !hasAudio) errors.push('Sube la canción.');
   for (const field of fields) {
-    if (field.key === 'photos') continue;
+    if (field.key === 'photos' || field.key === 'audio') continue;
     const key = field.key;
     const label = FIELD_LABELS[key];
     const raw = values[key];
@@ -57,7 +71,7 @@ export function validatePersonalization(fields: TemplateField[], input: Record<s
       errors.push(`«${label}» no es válido.`);
       continue;
     }
-    const value = (raw ?? '').replace(/\s+$/g, '').replace(/^\s+/g, '');
+    const value = (raw ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/g, '').replace(/^\s+/g, '');
     if (!value) {
       if (field.required) errors.push(`Falta «${label}».`);
       continue;
@@ -67,10 +81,20 @@ export function validatePersonalization(fields: TemplateField[], input: Record<s
     else if (key === 'date' && !DATE.test(value)) errors.push(`«${label}» debe ser una fecha válida.`);
     else if (key === 'song' && !HTTPS_URL.test(value)) errors.push(`«${label}» debe ser un enlace https.`);
     else if (key === 'rsvp' && !PHONE.test(value)) errors.push(`«${label}» debe ser un número de WhatsApp.`);
+    else if (FIELD_MAX_LINES[key] && value.split('\n').filter((l) => l.trim()).length > FIELD_MAX_LINES[key]) errors.push(`«${label}» admite hasta ${FIELD_MAX_LINES[key]} renglones.`);
     else result.push({ key, label, value });
   }
   if (errors.length > 0) throw new BadRequestException(errors);
   return result;
+}
+
+/** Valida la canción (peso y tipo real por sus bytes). Devuelve su tipo detectado. */
+export function validateAudio(file: UploadedImage | undefined): string | null {
+  if (!file) return null;
+  if (file.size > MAX_ORDER_AUDIO_BYTES) throw new BadRequestException('La canción pesa más de 10 MB.');
+  const type = sniffAudioType(file.buffer);
+  if (!type || !ORDER_AUDIO_TYPES.includes(type)) throw new BadRequestException('La canción debe ser un archivo MP3, M4A, OGG o WAV.');
+  return type;
 }
 
 /** Valida las fotos (cantidad, peso y tipo real por sus bytes). Devuelve su tipo detectado. */
@@ -105,16 +129,23 @@ export class DigitalOrdersService {
     private readonly nfc: NfcService,
     private readonly images: ProductImagesService,
     private readonly audit: AuditService,
+    private readonly gifts: DigitalGiftsService,
   ) {}
 
   /** Pedido desde el sitio. Con el honeypot lleno se responde igual pero no se guarda nada. No se cobra en línea. */
-  async create(dto: CreateDigitalOrderDto, files: UploadedImage[], context: RequestContext): Promise<{ received: true; reference: string }> {
+  async create(
+    dto: CreateDigitalOrderDto,
+    files: UploadedImage[],
+    context: RequestContext,
+    audioFile?: UploadedImage,
+  ): Promise<{ received: true; reference: string }> {
     const photoTypes = validatePhotos(files);
+    const audioType = validateAudio(audioFile);
     let order: DigitalOrder;
     let summary: string[];
     if (dto.type === 'detail') {
       const template = await this.digital.findPublished(dto.templateSlug!);
-      const fields = validatePersonalization(template.fields, dto.personalization, files.length);
+      const fields = validatePersonalization(template.fields, dto.personalization, files.length, !!audioFile);
       order = {
         kind: 'digital_gift',
         templateSlug: template.slug,
@@ -133,9 +164,10 @@ export class DigitalOrdersService {
         `Precio publicado: ${priceText(template.priceCents, 1)}`,
         ...fields.map((f) => `${f.label}: ${f.value}`),
         ...(files.length > 0 ? [`Fotos: ${files.length}`] : []),
+        ...(audioFile ? ['Canción: archivo de audio adjunto'] : []),
       ];
     } else {
-      if (files.length > 0) throw new BadRequestException('Las tarjetas NFC no llevan fotos en el pedido.');
+      if (files.length > 0 || audioFile) throw new BadRequestException('Las tarjetas NFC no llevan fotos ni canción en el pedido.');
       const design = await this.nfc.findForOrder(dto.designSlug!);
       const quantity = dto.quantity!;
       const unitPriceCents = quantity === NFC_QUOTE_ONLY_TIER ? null : await this.nfc.unitPriceFor(quantity);
@@ -169,12 +201,18 @@ export class DigitalOrdersService {
 
     // Las fotos se guardan privadas; si el prospecto no se crea, se borran.
     const photos: DigitalOrderPhoto[] = [];
+    let audio: DigitalOrderPhoto | undefined;
     try {
       for (const [index, file] of files.entries()) {
         const stored = await this.images.store(file.buffer, photoTypes[index]!, `pedido-${order.templateSlug}-${index + 1}`, ORDER_PHOTOS_BUCKET);
         photos.push({ fileId: stored.fileId, contentType: stored.contentType, size: file.size });
       }
       order.photos = photos;
+      if (audioFile && audioType) {
+        const stored = await this.images.store(audioFile.buffer, audioType, `pedido-${order.templateSlug}-cancion`, ORDER_AUDIO_BUCKET);
+        audio = { fileId: stored.fileId, contentType: stored.contentType, size: audioFile.size };
+        order.audio = audio;
+      }
       const { reference } = await this.leads.createFromDigitalOrder(
         {
           name: dto.name,
@@ -192,6 +230,7 @@ export class DigitalOrdersService {
         photos.map((p) => p.fileId),
         ORDER_PHOTOS_BUCKET,
       );
+      await this.images.remove([audio?.fileId], ORDER_AUDIO_BUCKET);
       throw error;
     }
   }
@@ -213,12 +252,13 @@ export class DigitalOrdersService {
       ]),
     ]);
     const byStatus = Object.fromEntries(counts.map((c) => [c._id, c.n]));
+    const gifts = await this.gifts.forOrders(items.map((l) => l._id));
     return {
       page,
       pageSize,
       total,
       counts: { new: byStatus.new ?? 0, in_progress: byStatus.in_progress ?? 0, delivered: byStatus.delivered ?? 0 },
-      items: items.map((l) => this.toAdmin(l)),
+      items: items.map((l) => this.toAdmin(l, gifts.get(l._id.toString()) ?? null)),
     };
   }
 
@@ -246,7 +286,8 @@ export class DigitalOrdersService {
       before: { fulfillment: lead.digitalOrder?.fulfillment ?? 'new', deliveredUrl: lead.digitalOrder?.deliveredUrl ?? null },
       after: { ...dto },
     });
-    return this.toAdmin(updated!);
+    const gifts = await this.gifts.forOrders([lead._id]);
+    return this.toAdmin(updated!, gifts.get(lead._id.toString()) ?? null);
   }
 
   /** Foto subida por el cliente (solo el panel; nunca pública). */
@@ -257,13 +298,21 @@ export class DigitalOrdersService {
     return { content: await this.images.read(photo.fileId, ORDER_PHOTOS_BUCKET), contentType: photo.contentType };
   }
 
+  /** Canción subida por el cliente (solo el panel). */
+  async audio(id: string): Promise<{ content: Buffer; contentType: string }> {
+    const lead = await this.findOrder(id);
+    const audio = lead.digitalOrder?.audio;
+    if (!audio) throw new NotFoundException('Este pedido no tiene canción.');
+    return { content: await this.images.read(audio.fileId, ORDER_AUDIO_BUCKET), contentType: audio.contentType };
+  }
+
   private async findOrder(id: string): Promise<Doc<Lead>> {
     const lead = Types.ObjectId.isValid(id) ? await this.leadModel.findOne({ _id: new Types.ObjectId(id), source: 'digital_order' }).lean<Doc<Lead>>() : null;
     if (!lead?.digitalOrder) throw new NotFoundException('Pedido no encontrado.');
     return lead;
   }
 
-  private toAdmin(l: Doc<Lead>) {
+  private toAdmin(l: Doc<Lead>, gift: { slug: string; url: string } | null) {
     const o = l.digitalOrder!;
     const id = l._id.toString();
     return {
@@ -282,6 +331,11 @@ export class DigitalOrdersService {
         unitPriceCents: o.unitPriceCents,
         fields: (o.fields ?? []).map((f) => ({ key: f.key ?? null, label: f.label, value: f.value })),
         photos: (o.photos ?? []).map((p) => ({ fileId: p.fileId.toString(), contentType: p.contentType, size: p.size, path: `/admin/digital-orders/${id}/photos/${p.fileId.toString()}` })),
+        audio: o.audio ? { contentType: o.audio.contentType, size: o.audio.size, path: `/admin/digital-orders/${id}/audio` } : null,
+        /** Detalle publicado en el sitio (/d/[slug]), si lo hay. */
+        gift,
+        /** La plantilla la dibuja el sitio: el pedido se entrega publicando su detalle. */
+        siteRendered: o.kind === 'digital_gift' && (SITE_RENDERED_TEMPLATES as readonly string[]).includes(o.templateSlug),
         audience: o.audience ?? null,
         includes: o.includes ?? [],
         fulfillment: o.fulfillment ?? 'new',

@@ -4,8 +4,30 @@
  */
 
 /** Datos que una plantilla de detalle puede pedir al cliente. */
-export const FIELD_KEYS = ['recipientName', 'senderName', 'title', 'message', 'date', 'photos', 'song', 'place', 'rsvp'] as const;
+export const FIELD_KEYS = [
+  'recipientName',
+  'senderName',
+  'title',
+  'message',
+  'date',
+  'photos',
+  'song',
+  'place',
+  'rsvp',
+  // Detalles que dibuja el sitio (flores amarillas, virales): frases, anillos, carta, chat y canción en archivo.
+  'phrases',
+  'bigPhrases',
+  'ringText1',
+  'ringText2',
+  'letter',
+  'chatName',
+  'fileName',
+  'cardText',
+  'audio',
+] as const;
 export type FieldKey = (typeof FIELD_KEYS)[number];
+/** Datos que llegan como archivo (el resto son texto). */
+export type FileFieldKey = 'photos' | 'audio';
 
 export const FIELD_LABELS: Record<FieldKey, string> = {
   recipientName: 'Para quién es',
@@ -17,10 +39,19 @@ export const FIELD_LABELS: Record<FieldKey, string> = {
   song: 'Canción',
   place: 'Lugar y hora',
   rsvp: 'Confirmar asistencia (WhatsApp)',
+  phrases: 'Frases',
+  bigPhrases: 'Frases grandes',
+  ringText1: 'Frases del anillo exterior',
+  ringText2: 'Frases del anillo interior',
+  letter: 'Carta',
+  chatName: 'Nombre en el chat',
+  fileName: 'Nombre del archivo',
+  cardText: 'Texto de la tarjeta',
+  audio: 'Canción (archivo de audio)',
 };
 
 /** Longitud máxima de cada dato de texto (el campo `max` de la plantilla puede bajarla, nunca subirla). */
-export const FIELD_MAX_LENGTH: Record<Exclude<FieldKey, 'photos'>, number> = {
+export const FIELD_MAX_LENGTH: Record<Exclude<FieldKey, FileFieldKey>, number> = {
   recipientName: 60,
   senderName: 60,
   title: 80,
@@ -29,12 +60,27 @@ export const FIELD_MAX_LENGTH: Record<Exclude<FieldKey, 'photos'>, number> = {
   song: 300,
   place: 200,
   rsvp: 20,
+  phrases: 1000,
+  bigPhrases: 300,
+  ringText1: 200,
+  ringText2: 200,
+  letter: 1000,
+  chatName: 40,
+  fileName: 60,
+  cardText: 300,
 };
+
+/** Listas de frases (una por renglón): cuántos renglones admiten como máximo. */
+export const FIELD_MAX_LINES: Partial<Record<FieldKey, number>> = { phrases: 20, bigPhrases: 6 };
 
 /** Fotos que sube el cliente: máximo por pedido (cada plantilla puede pedir menos), peso y tipos. */
 export const MAX_ORDER_PHOTOS = 6;
 export const MAX_ORDER_PHOTO_BYTES = 5_000_000;
 export const ORDER_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/** Canción que sube quien envía el detalle: un archivo de audio por pedido (privado hasta que se publica el detalle). */
+export const MAX_ORDER_AUDIO_BYTES = 10_000_000;
+export const ORDER_AUDIO_TYPES = ['audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav'];
 
 /** Tarjetas NFC: para quién es la tarjeta y qué lleva su página. */
 export const NFC_AUDIENCES = ['person', 'business', 'team'] as const;
@@ -68,6 +114,26 @@ export type FulfillmentStatus = (typeof FULFILLMENT_STATUSES)[number];
 export const PRODUCT_IMAGES_BUCKET = 'digital_template_images';
 /** Bucket de GridFS para las fotos que suben los clientes (privadas: solo el panel). */
 export const ORDER_PHOTOS_BUCKET = 'digital_order_photos';
+/** Bucket de GridFS para las canciones de los pedidos (privadas: el panel y, ya publicado, su detalle). */
+export const ORDER_AUDIO_BUCKET = 'digital_order_audio';
+
+/** Enlaces de los detalles publicados (/d/[slug]). «demo» queda reservado. */
+export const GIFT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$/;
+export const RESERVED_GIFT_SLUGS = ['demo'];
+
+/**
+ * Plantillas que el sitio dibuja por sí mismo (frontend: features/digital/detalles/registry.ts): sus pedidos se
+ * publican desde el panel como /d/[slug]. Las demás se entregan como siempre (link externo).
+ */
+export const SITE_RENDERED_TEMPLATES = [
+  'jardin-de-luz',
+  'ramo-que-se-arma',
+  'codigo-que-florece',
+  'universo-de-frases',
+  'corazon-de-estrellas',
+  'galaxia-de-amor',
+  'ramo-de-flores-moradas',
+] as const;
 
 export const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 export const SLUG_PATTERN = /^[a-z0-9-]{2,80}$/;

@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { validatePersonalization, validatePhotos } from './digital-orders.service';
+import { validateAudio, validatePersonalization, validatePhotos } from './digital-orders.service';
 import type { TemplateField } from './schemas/digital-template.schema';
 
 const fields: TemplateField[] = [
@@ -69,5 +69,39 @@ describe('pedidos de detalles: fotos', () => {
     expect(() => validatePhotos([jpeg(5_000_001)])).toThrow('más de 5 MB');
     expect(() => validatePhotos([{ buffer: Buffer.from('GIF89a..'), mimetype: 'image/jpeg', size: 8 }])).toThrow('JPEG, PNG o WebP');
     expect(() => validatePhotos(Array.from({ length: 7 }, () => jpeg(10)))).toThrow('hasta 6 fotos');
+  });
+});
+
+describe('pedidos de detalles que dibuja el sitio: frases y canción', () => {
+  const siteFields: TemplateField[] = [
+    { key: 'recipientName', required: true },
+    { key: 'phrases', required: true, max: 700 },
+    { key: 'audio', required: false },
+  ];
+
+  it('guarda las frases con sus renglones (sin \\r ni espacios al borde)', () => {
+    const result = validatePersonalization(siteFields, { recipientName: 'Ximena', phrases: '  Mi luz\r\nTe adoro 💛\r\n' }, 0, true);
+    expect(result).toEqual([
+      { key: 'recipientName', label: 'Para quién es', value: 'Ximena' },
+      { key: 'phrases', label: 'Frases', value: 'Mi luz\nTe adoro 💛' },
+    ]);
+  });
+
+  it('limita los renglones de las frases y rechaza la canción si la plantilla no la pide', () => {
+    const tooMany = Array.from({ length: 21 }, (_, i) => `Frase ${i + 1}`).join('\n');
+    expect(errorsOf(() => validatePersonalization(siteFields, { recipientName: 'X', phrases: tooMany }, 0))).toEqual(['«Frases» admite hasta 20 renglones.']);
+    expect(errorsOf(() => validatePersonalization(fields, { recipientName: 'X', message: 'Hola' }, 1, true))).toEqual(['Esta plantilla no lleva canción en archivo.']);
+  });
+
+  it('acepta canciones MP3, M4A, OGG y WAV por sus bytes, y nada más', () => {
+    const file = (bytes: number[] | string, size = 1000) => ({ buffer: Buffer.from(bytes as never), mimetype: 'audio/mpeg', size });
+    expect(validateAudio(file('ID3\u0004'))).toBe('audio/mpeg');
+    expect(validateAudio(file([0xff, 0xfb, 0x90, 0x00]))).toBe('audio/mpeg');
+    expect(validateAudio(file('\0\0\0\u0020ftypM4A '))).toBe('audio/mp4');
+    expect(validateAudio(file('OggS\0\u0002'))).toBe('audio/ogg');
+    expect(validateAudio(file('RIFF\0\0\0\0WAVEfmt '))).toBe('audio/wav');
+    expect(validateAudio(undefined)).toBeNull();
+    expect(() => validateAudio(file('<html>'))).toThrow('La canción debe ser un archivo MP3, M4A, OGG o WAV.');
+    expect(() => validateAudio(file('ID3', 10_000_001))).toThrow('La canción pesa más de 10 MB.');
   });
 });

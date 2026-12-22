@@ -90,6 +90,10 @@ export class DigitalOrder {
   @Prop({ type: [SchemaFactory.createForClass(DigitalOrderPhoto)], default: [] })
   photos!: DigitalOrderPhoto[];
 
+  /** Detalles que dibuja el sitio: canción que subió el cliente (GridFS, bucket privado digital_order_audio). */
+  @Prop({ type: SchemaFactory.createForClass(DigitalOrderPhoto) })
+  audio?: DigitalOrderPhoto;
+
   /** NFC: persona, negocio o equipo. */
   @Prop({ enum: ['person', 'business', 'team'] })
   audience?: 'person' | 'business' | 'team';

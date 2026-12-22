@@ -13,6 +13,9 @@ export const seedOccasions = [
   { slug: 'amigas-y-amigos', label: 'Amigas y amigos' },
   { slug: 'invitaciones', label: 'Invitaciones' },
   { slug: 'aniversario', label: 'Aniversario' },
+  // Detalles que dibuja el sitio: flores amarillas (21 de marzo y 21 de septiembre) y los virales.
+  { slug: 'flores-amarillas', label: 'Flores amarillas' },
+  { slug: 'virales', label: 'Virales' },
 ];
 
 interface SeedTemplate {
@@ -108,6 +111,127 @@ export const seedTemplates: SeedTemplate[] = [
       { key: 'song', required: false },
     ],
     colors: c('#4A0E1A', '#FF7A8A', '#FFE0E4', '#FDE2E6'),
+  },
+];
+
+/**
+ * Detalles que el sitio dibuja por sí mismo (frontend: features/digital/detalles). Su demo es una página del propio
+ * sitio, así que se crean publicados (su precio queda «Por cotizar» hasta que se ponga en el panel).
+ * `demoPath` se completa con PUBLIC_APP_URL.
+ */
+export const seedSiteTemplates: (SeedTemplate & { demoPath: string })[] = [
+  {
+    slug: 'jardin-de-luz',
+    name: 'Jardín de luz',
+    description: 'Un «¡Hola!» que se enciende y un jardín de noche donde se abren flores amarillas brillantes, con tus frases como letra de canción.',
+    occasions: ['flores-amarillas', 'para-mi-pareja'],
+    fields: [
+      { key: 'recipientName', required: true, max: 24 },
+      { key: 'title', required: true, max: 8 },
+      { key: 'phrases', required: true, max: 120 },
+      { key: 'message', required: true, max: 60 },
+      { key: 'senderName', required: true, max: 24 },
+      { key: 'audio', required: false },
+    ],
+    colors: c('#000000', '#FFD23F', '#FFF8D6', '#FFF6D6'),
+    demoPath: '/detalles-digitales/demo/jardin-de-luz',
+  },
+  {
+    slug: 'ramo-que-se-arma',
+    name: 'Ramo que se arma',
+    description: 'Se dibujan los tallos, brotan margaritas y tulipanes, se envuelve el ramo y cae la etiqueta con su nombre.',
+    occasions: ['flores-amarillas', 'para-mi-pareja'],
+    fields: [
+      { key: 'recipientName', required: true, max: 20 },
+      { key: 'title', required: true, max: 40 },
+      { key: 'message', required: true, max: 90 },
+      { key: 'senderName', required: true, max: 24 },
+      { key: 'audio', required: false },
+    ],
+    colors: c('#2A1E08', '#FFD21F', '#FFF4D6', '#FDF0CF'),
+    demoPath: '/detalles-digitales/demo/ramo-que-se-arma',
+  },
+  {
+    slug: 'codigo-que-florece',
+    name: 'Código que florece',
+    description: 'Un editor de código con su nombre: al tocar «Ejecutar», una flor de neón se dibuja sola.',
+    occasions: ['flores-amarillas', 'para-mi-pareja'],
+    fields: [
+      { key: 'recipientName', required: true, max: 16 },
+      { key: 'title', required: true, max: 40 },
+      { key: 'message', required: true, max: 90 },
+      { key: 'senderName', required: true, max: 24 },
+      { key: 'audio', required: false },
+    ],
+    colors: c('#05060A', '#FACC15', '#E5E7EB', '#F3F4F6'),
+    demoPath: '/detalles-digitales/demo/codigo-que-florece',
+  },
+  {
+    slug: 'universo-de-frases',
+    name: 'Universo de frases',
+    description: 'Un girasol que saluda y un viaje en 3D entre tus frases, girasoles y tulipanes, con estrellas fugaces.',
+    occasions: ['flores-amarillas', 'para-mi-pareja'],
+    fields: [
+      { key: 'recipientName', required: true, max: 20 },
+      { key: 'title', required: true, max: 40 },
+      { key: 'phrases', required: true, max: 700 },
+      { key: 'bigPhrases', required: false, max: 120 },
+      { key: 'senderName', required: false, max: 24 },
+      { key: 'audio', required: false },
+    ],
+    colors: c('#1E1A05', '#FFE14D', '#FFF7C2', '#FDF6D2'),
+    demoPath: '/detalles-digitales/demo/universo-de-frases',
+  },
+  {
+    slug: 'corazon-de-estrellas',
+    name: 'Corazón de estrellas',
+    description: 'Un salto a velocidad luz: cientos de estrellas forman un corazón que late, con tus frases flotando alrededor.',
+    occasions: ['virales', 'para-mi-pareja'],
+    fields: [
+      { key: 'recipientName', required: true, max: 20 },
+      { key: 'title', required: true, max: 40 },
+      { key: 'phrases', required: true, max: 130 },
+      { key: 'message', required: true, max: 90 },
+      { key: 'senderName', required: true, max: 24 },
+      { key: 'audio', required: false },
+    ],
+    colors: c('#1A0612', '#FF4FA3', '#FFE3F1', '#FCE4EF'),
+    demoPath: '/detalles-digitales/demo/corazon-de-estrellas',
+  },
+  {
+    slug: 'galaxia-de-amor',
+    name: 'Galaxia de amor · Día de la Novia',
+    description: 'Una galaxia con tus frases en sus anillos, un «Te Amo» de luz, sus fotos orbitando y una carta para leer.',
+    occasions: ['virales', 'para-mi-pareja'],
+    fields: [
+      { key: 'title', required: true, max: 30 },
+      { key: 'recipientName', required: true, max: 20 },
+      { key: 'ringText1', required: true, max: 90 },
+      { key: 'ringText2', required: true, max: 70 },
+      { key: 'photos', required: false, max: 4 },
+      { key: 'letter', required: true, max: 220 },
+      { key: 'senderName', required: true, max: 30 },
+      { key: 'audio', required: false },
+    ],
+    colors: c('#050105', '#FF4FA3', '#FFE3F1', '#FCE4EF'),
+    demoPath: '/detalles-digitales/demo/galaxia-de-amor',
+  },
+  {
+    slug: 'ramo-de-flores-moradas',
+    name: 'Ramo de flores moradas',
+    description: 'Llega como un archivo en el chat; al abrirlo carga de 0 a 100 % y crece un ramo morado bajo la luna.',
+    occasions: ['virales', 'para-mi-pareja'],
+    fields: [
+      { key: 'chatName', required: true, max: 24 },
+      { key: 'fileName', required: true, max: 26 },
+      { key: 'title', required: true, max: 40 },
+      { key: 'recipientName', required: false, max: 16 },
+      { key: 'cardText', required: true, max: 90 },
+      { key: 'senderName', required: false, max: 16 },
+      { key: 'audio', required: false },
+    ],
+    colors: c('#07030D', '#A78BFA', '#EDE9FE', '#EEE9FB'),
+    demoPath: '/detalles-digitales/demo/ramo-de-flores-moradas',
   },
 ];
 

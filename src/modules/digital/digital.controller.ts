@@ -13,32 +13,37 @@ import {
   Put,
   Query,
   Req,
+  Res,
   StreamableFile,
   UploadedFile,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
+import { FileFieldsInterceptor, FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiCreatedResponse, ApiOperation, ApiTags, ApiTooManyRequestsResponse } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import { Types } from 'mongoose';
 import { AdminRoute, CurrentUser, RequirePermissions } from '../../security/admin.guard';
 import type { AuthenticatedUser } from '../../security/auth.types';
 import { IdParam } from '../admin/admin.dto';
-import { MAX_ORDER_PHOTO_BYTES, MAX_ORDER_PHOTOS } from './digital.constants';
+import { MAX_ORDER_AUDIO_BYTES, MAX_ORDER_PHOTOS } from './digital.constants';
 import {
   CreateDigitalOrderDto,
   CreateNfcDesignDto,
   CreateOccasionDto,
   CreateTemplateDto,
+  GiftMediaParam,
+  GiftSlugParam,
   LinkPreviewRequestDto,
   NfcAssetParam,
   OrderListQuery,
   OrderPhotoParam,
   ProductListQuery,
   PublicTemplatesQuery,
+  PublishGiftDto,
   TemplateAssetParam,
   UpdateDigitalOrderDto,
   UpdateNfcDesignDto,
@@ -46,6 +51,7 @@ import {
   UpdateOccasionDto,
   UpdateTemplateDto,
 } from './digital.dto';
+import { DigitalGiftsService, type GiftMediaFile } from './digital-gifts.service';
 import { DigitalOrdersService } from './digital-orders.service';
 import { DigitalService } from './digital.service';
 import { MAX_IMAGE_BYTES } from './link-preview';
@@ -54,6 +60,30 @@ import { ProductImagesService, type UploadedImage } from './product-images.servi
 
 const imageFile = (content: { content: Buffer; contentType: string }) =>
   new StreamableFile(content.content, { type: content.contentType, length: content.content.length });
+
+/**
+ * Foto o canción con soporte de rangos (Range: bytes=…): Safari no reproduce audio si el servidor no responde 206.
+ * Los archivos son pequeños (≤ 10 MB) y ya están en memoria.
+ */
+function mediaFile(file: GiftMediaFile, range: string | undefined, res: Response): StreamableFile {
+  const size = file.content.length;
+  res.setHeader('Accept-Ranges', 'bytes');
+  const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
+  if (!m || (m[1] === '' && m[2] === '')) return imageFile(file);
+  let start = m[1] === '' ? size - Number(m[2]) : Number(m[1]);
+  let end = m[1] === '' || m[2] === '' ? size - 1 : Number(m[2]);
+  start = Math.max(0, start);
+  end = Math.min(end, size - 1);
+  if (start > end || start >= size) {
+    res.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+    res.setHeader('Content-Range', `bytes */${size}`);
+    return new StreamableFile(Buffer.alloc(0));
+  }
+  res.status(HttpStatus.PARTIAL_CONTENT);
+  res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+  const part = file.content.subarray(start, end + 1);
+  return new StreamableFile(part, { type: file.contentType, length: part.length });
+}
 
 // ====================================================================== público
 
@@ -118,6 +148,28 @@ export class PublicNfcController {
 }
 
 @ApiTags('Público')
+@Controller('digital-gifts')
+export class PublicDigitalGiftsController {
+  constructor(private readonly gifts: DigitalGiftsService) {}
+
+  @Get(':slug')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Detalle digital publicado (página /d/[slug]): sus textos y las rutas de sus fotos y canción.' })
+  get(@Param() { slug }: GiftSlugParam) {
+    return this.gifts.getPublic(slug);
+  }
+
+  @Get(':slug/media/:fileId')
+  @Header('Cross-Origin-Resource-Policy', 'cross-origin')
+  // Privado del navegador y por poco tiempo: al despublicar el detalle, sus archivos dejan de servirse.
+  @Header('Cache-Control', 'private, max-age=300')
+  @ApiOperation({ summary: 'Foto o canción de un detalle publicado (admite Range).' })
+  async media(@Param() { slug, fileId }: GiftMediaParam, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    return mediaFile(await this.gifts.media(slug, fileId), req.headers.range, res);
+  }
+}
+
+@ApiTags('Público')
 @Controller('digital-orders')
 export class DigitalOrdersController {
   constructor(private readonly orders: DigitalOrdersService) {}
@@ -126,17 +178,28 @@ export class DigitalOrdersController {
   @HttpCode(HttpStatus.CREATED)
   // Límite estricto por IP: 5 pedidos cada 10 minutos.
   @Throttle({ default: { limit: 5, ttl: 10 * 60 * 1000 } })
+  // El tope por archivo es el de la canción (10 MB); el de las fotos (5 MB) lo revisa validatePhotos.
   @UseInterceptors(
-    FilesInterceptor('photos', MAX_ORDER_PHOTOS, { limits: { fileSize: MAX_ORDER_PHOTO_BYTES, files: MAX_ORDER_PHOTOS, fields: 2, fieldSize: 20_000 } }),
+    FileFieldsInterceptor(
+      [
+        { name: 'photos', maxCount: MAX_ORDER_PHOTOS },
+        { name: 'audio', maxCount: 1 },
+      ],
+      { limits: { fileSize: MAX_ORDER_AUDIO_BYTES, files: MAX_ORDER_PHOTOS + 1, fields: 2, fieldSize: 20_000 } },
+    ),
   )
   @ApiConsumes('multipart/form-data', 'application/json')
-  @ApiBody({ description: 'multipart: `payload` (JSON de CreateDigitalOrderDto) y hasta 6 `photos`; o el JSON directo sin fotos.' })
+  @ApiBody({ description: 'multipart: `payload` (JSON de CreateDigitalOrderDto), hasta 6 `photos` y una `audio` (canción); o el JSON directo sin archivos.' })
   @ApiOperation({ summary: 'Pide un detalle digital o tarjetas NFC; llega al panel como prospecto. No se cobra en línea.' })
   @ApiCreatedResponse({ description: '{ received: true, reference }' })
   @ApiTooManyRequestsResponse({ description: 'Demasiadas solicitudes desde la misma IP.' })
-  async create(@Body() body: Record<string, unknown>, @UploadedFiles() files: UploadedImage[] | undefined, @Req() req: Request) {
+  async create(
+    @Body() body: Record<string, unknown>,
+    @UploadedFiles() files: { photos?: UploadedImage[]; audio?: UploadedImage[] } | undefined,
+    @Req() req: Request,
+  ) {
     const dto = await parseOrder(body);
-    return this.orders.create(dto, files ?? [], { ip: req.ip, userAgent: req.get('user-agent') });
+    return this.orders.create(dto, files?.photos ?? [], { ip: req.ip, userAgent: req.get('user-agent') }, files?.audio?.[0]);
   }
 }
 
@@ -352,7 +415,32 @@ export class LinkPreviewAdminController {
 @Controller('admin/digital-orders')
 @AdminRoute('leads:read')
 export class DigitalOrdersAdminController {
-  constructor(private readonly orders: DigitalOrdersService) {}
+  constructor(
+    private readonly orders: DigitalOrdersService,
+    private readonly gifts: DigitalGiftsService,
+  ) {}
+
+  @Post(':id/gift')
+  @RequirePermissions('leads:write')
+  @ApiOperation({ summary: 'Publica (o actualiza) el detalle del pedido como /d/[slug] y lo guarda como link final.' })
+  publishGift(@CurrentUser() user: AuthenticatedUser, @Param() { id }: IdParam, @Body() dto: PublishGiftDto) {
+    return this.gifts.publish(user, new Types.ObjectId(id), dto.slug);
+  }
+
+  @Delete(':id/gift')
+  @RequirePermissions('leads:write')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Despublica el detalle del pedido (su enlace deja de abrir).' })
+  async unpublishGift(@CurrentUser() user: AuthenticatedUser, @Param() { id }: IdParam): Promise<void> {
+    await this.gifts.unpublish(user, new Types.ObjectId(id));
+  }
+
+  @Get(':id/audio')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Cross-Origin-Resource-Policy', 'same-site')
+  async audio(@Param() { id }: IdParam, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    return mediaFile(await this.orders.audio(id), req.headers.range, res);
+  }
 
   @Get()
   list(@Query() query: OrderListQuery) {

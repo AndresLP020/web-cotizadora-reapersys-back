@@ -26,6 +26,7 @@ import {
   type FieldKey,
   FULFILLMENT_STATUSES,
   type FulfillmentStatus,
+  GIFT_SLUG_PATTERN,
   HEX_COLOR,
   NFC_AUDIENCES,
   NFC_INCLUDES,
@@ -342,4 +343,27 @@ export class UpdateDigitalOrderDto {
   @Matches(HTTPS_URL, { message: 'El link entregado debe empezar con https://' })
   @MaxLength(500)
   deliveredUrl?: string;
+}
+
+// ---------------------------------------------------------------- detalles publicados (/d/[slug])
+
+/** Publicar el detalle de un pedido: el enlace es opcional (si falta, se genera «para-nombre-xxxx»). */
+export class PublishGiftDto {
+  @ApiPropertyOptional({ description: 'Enlace deseado (minúsculas, números y guiones). Vacío = generarlo.' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() || null : value))
+  @ValidateIf((_, v) => v !== null)
+  @Length(3, 60, { message: 'El enlace debe tener entre 3 y 60 caracteres.' })
+  @Matches(GIFT_SLUG_PATTERN, { message: 'El enlace solo admite minúsculas, números y guiones (sin guion al inicio ni al final).' })
+  slug?: string | null;
+}
+
+export class GiftSlugParam {
+  @Matches(GIFT_SLUG_PATTERN, { message: 'Detalle no encontrado.' })
+  slug!: string;
+}
+
+export class GiftMediaParam extends GiftSlugParam {
+  @Matches(/^[a-f0-9]{24}$/, { message: 'Archivo no encontrado.' })
+  fileId!: string;
 }

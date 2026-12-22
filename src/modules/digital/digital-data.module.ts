@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { DigitalGift, DigitalGiftSchema } from './schemas/digital-gift.schema';
 import { DigitalTemplate, DigitalTemplateSchema } from './schemas/digital-template.schema';
 import { NfcDesign, NfcDesignSchema } from './schemas/nfc-design.schema';
 import { NfcPriceTier, NfcPriceTierSchema } from './schemas/nfc-price-tier.schema';
@@ -13,6 +14,7 @@ import { Occasion, OccasionSchema } from './schemas/occasion.schema';
       { name: Occasion.name, schema: OccasionSchema },
       { name: NfcDesign.name, schema: NfcDesignSchema },
       { name: NfcPriceTier.name, schema: NfcPriceTierSchema },
+      { name: DigitalGift.name, schema: DigitalGiftSchema },
     ]),
   ],
   exports: [MongooseModule],

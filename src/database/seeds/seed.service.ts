@@ -2,7 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types, type UpdateQuery } from 'mongoose';
 import { fromWholePesos } from '../../common/money/money';
-import { seedNfcDesigns, seedNfcPriceTiers, seedOccasions, seedTemplates } from '../../modules/digital/digital.seed-data';
+import { seedNfcDesigns, seedNfcPriceTiers, seedOccasions, seedSiteTemplates, seedTemplates } from '../../modules/digital/digital.seed-data';
+import { AppConfigService } from '../../config/app-config.service';
 import { DigitalTemplate } from '../../modules/digital/schemas/digital-template.schema';
 import { NfcDesign } from '../../modules/digital/schemas/nfc-design.schema';
 import { NfcPriceTier } from '../../modules/digital/schemas/nfc-price-tier.schema';
@@ -103,6 +104,7 @@ export class SeedService {
     @InjectModel(DigitalTemplate.name) private readonly digitalTemplates: Model<DigitalTemplate>,
     @InjectModel(NfcDesign.name) private readonly nfcDesigns: Model<NfcDesign>,
     @InjectModel(NfcPriceTier.name) private readonly nfcPriceTiers: Model<NfcPriceTier>,
+    private readonly config: AppConfigService,
   ) {}
 
   async run(): Promise<SeedReport> {
@@ -346,6 +348,16 @@ export class SeedService {
         this.digitalTemplates,
         { slug: template.slug },
         { ...template, demoUrl: '', priceCents: null, status: 'draft', featured: false, sortOrder: (index + 1) * 10, preview: {} },
+      );
+    }
+    // Detalles que dibuja el sitio: su demo es del propio sitio, así que ya pueden publicarse.
+    const appUrl = this.config.get('PUBLIC_APP_URL').replace(/\/+$/, '');
+    const firstSiteOrder = (seedTemplates.length + 1) * 10;
+    for (const [index, { demoPath, ...template }] of seedSiteTemplates.entries()) {
+      report.digitalTemplates += await this.insertIfAbsent(
+        this.digitalTemplates,
+        { slug: template.slug },
+        { ...template, demoUrl: `${appUrl}${demoPath}`, priceCents: null, status: 'published', featured: false, sortOrder: firstSiteOrder + index * 10, preview: {} },
       );
     }
     for (const [index, design] of seedNfcDesigns.entries()) {

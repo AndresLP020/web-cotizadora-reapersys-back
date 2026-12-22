@@ -301,6 +301,19 @@ export function sniffImageType(buffer: Buffer): string | null {
   return null;
 }
 
+/**
+ * Tipo real de un archivo de audio por sus primeros bytes (no se confía en el nombre ni en el tipo declarado):
+ * MP3 (ID3 o encabezado de trama), M4A/AAC en MP4 (ftyp), OGG y WAV.
+ */
+export function sniffAudioType(buffer: Buffer): string | null {
+  if (buffer.length >= 3 && buffer.toString('ascii', 0, 3) === 'ID3') return 'audio/mpeg';
+  if (buffer.length >= 2 && buffer[0] === 0xff && (buffer[1]! & 0xe0) === 0xe0) return 'audio/mpeg';
+  if (buffer.length >= 12 && buffer.toString('ascii', 4, 8) === 'ftyp') return 'audio/mp4';
+  if (buffer.length >= 4 && buffer.toString('ascii', 0, 4) === 'OggS') return 'audio/ogg';
+  if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WAVE') return 'audio/wav';
+  return null;
+}
+
 /** Descarga una imagen con las mismas restricciones; el tipo se comprueba por sus bytes. */
 export async function downloadImage(url: string, kind: 'image' | 'favicon' = 'image', deps: PreviewDeps = defaultDeps): Promise<DownloadedImage> {
   const allowed = kind === 'image' ? IMAGE_TYPES : FAVICON_TYPES;

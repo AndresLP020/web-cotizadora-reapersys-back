@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { LeadsModule } from '../leads/leads.module';
 import { DigitalDataModule } from './digital-data.module';
+import { DigitalGiftsService } from './digital-gifts.service';
 import { DigitalOrdersService } from './digital-orders.service';
 import {
   DigitalAdminController,
@@ -11,6 +12,7 @@ import {
   NfcPricingAdminController,
   OccasionsAdminController,
   PublicDigitalController,
+  PublicDigitalGiftsController,
   PublicNfcController,
   PublicOccasionsController,
 } from './digital.controller';
@@ -26,6 +28,7 @@ import { ProductImagesService } from './product-images.service';
   imports: [DigitalDataModule, LeadsModule],
   controllers: [
     PublicDigitalController,
+    PublicDigitalGiftsController,
     PublicOccasionsController,
     PublicNfcController,
     DigitalOrdersController,
@@ -36,6 +39,6 @@ import { ProductImagesService } from './product-images.service';
     LinkPreviewAdminController,
     DigitalOrdersAdminController,
   ],
-  providers: [ProductImagesService, DigitalService, NfcService, DigitalOrdersService],
+  providers: [ProductImagesService, DigitalService, NfcService, DigitalOrdersService, DigitalGiftsService],
 })
 export class DigitalModule {}
