@@ -26,10 +26,10 @@ import { type CreateDigitalOrderDto, DIGITAL_ORDER_CONSENT_VERSION, type OrderLi
 import { DigitalGiftsService } from './digital-gifts.service';
 import { DigitalService } from './digital.service';
 import { sniffAudioType } from './link-preview';
-import { isSiteNfcDesign, type NfcCardContent, parseCardContent, parsePhotoSlots } from './nfc-card.content';
+import { isSiteNfcDesign, type NfcCardContent, type NfcPhotoSlot, parseCardContent, parsePhotoSlots, PDF_SLOT } from './nfc-card.content';
 import { type CardSummary, NfcCardsService } from './nfc-cards.service';
 import { NfcService } from './nfc.service';
-import { validatePhotos } from './order-files';
+import { validateCardFiles, validatePhotos } from './order-files';
 import { ProductImagesService, type UploadedImage } from './product-images.service';
 import type { TemplateField } from './schemas/digital-template.schema';
 
@@ -101,13 +101,15 @@ export function validateAudio(file: UploadedImage | undefined): string | null {
 }
 
 /** Lo esencial de la tarjeta para el aviso del pedido (el resto se ve en el panel). */
-function cardSummary(card: NfcCardContent, photos: number): string[] {
+function cardSummary(card: NfcCardContent, slots: readonly NfcPhotoSlot[]): string[] {
+  const photos = slots.filter((slot) => slot !== PDF_SLOT).length;
   return [
     `Negocio: ${card.nombreNegocio}`,
     ...(card.nombrePersona ? [`Persona: ${[card.nombrePersona, card.cargo].filter(Boolean).join(', ')}`] : []),
     `Teléfono de la tarjeta: ${card.telefono}`,
     ...(card.direccion ? [`Dirección: ${card.direccion}`] : []),
     ...(photos > 0 ? [`Fotos: ${photos}`] : []),
+    ...(slots.includes(PDF_SLOT) ? ['Presentación: PDF adjunto'] : []),
   ];
 }
 
@@ -143,13 +145,14 @@ export class DigitalOrdersService {
     context: RequestContext,
     audioFile?: UploadedImage,
   ): Promise<{ received: true; reference: string }> {
-    const photoTypes = validatePhotos(files);
+    let photoTypes: string[] = [];
     const audioType = validateAudio(audioFile);
     let order: DigitalOrder;
     let summary: string[];
     // Tarjetas NFC que dibuja el sitio: espacio del diseño que ocupa cada foto.
-    let photoSlots: string[] = [];
+    let photoSlots: NfcPhotoSlot[] = [];
     if (dto.type === 'detail') {
+      photoTypes = validatePhotos(files);
       const template = await this.digital.findPublished(dto.templateSlug!);
       const fields = validatePersonalization(template.fields, dto.personalization, files.length, !!audioFile);
       order = {
@@ -177,9 +180,10 @@ export class DigitalOrdersService {
       if (audioFile || (files.length > 0 && !site)) throw new BadRequestException('Las tarjetas NFC no llevan fotos ni canción en el pedido.');
       const card = isSiteNfcDesign(dto.designSlug!) ? parseCardContent(dto.designSlug, dto.card) : undefined;
       photoSlots = card ? parsePhotoSlots(dto.designSlug!, dto.photoSlots ?? [], files.length) : [];
+      photoTypes = validateCardFiles(files, photoSlots);
       const design = await this.nfc.findForOrder(dto.designSlug!);
       const quantity = dto.quantity!;
-      const unitPriceCents = quantity === NFC_QUOTE_ONLY_TIER ? null : await this.nfc.unitPriceFor(quantity);
+      const unitPriceCents = quantity === NFC_QUOTE_ONLY_TIER ? null : await this.nfc.unitPriceFor(quantity, design.nivel);
       const includes = dto.includes ?? [];
       order = {
         kind: 'nfc_card',
@@ -196,12 +200,12 @@ export class DigitalOrdersService {
         fulfillment: 'new',
       };
       summary = [
-        `Tarjetas NFC: diseño ${design.name}`,
+        `Tarjetas NFC: diseño ${design.name}${design.nivel === 'premium' ? ' (Premium)' : ''}`,
         `Cantidad: ${quantity === NFC_QUOTE_ONLY_TIER ? '50 o más (cotizar)' : quantity}`,
         ...(dto.audience ? [`Para: ${NFC_AUDIENCE_LABELS[dto.audience]}`] : []),
         ...(includes.length > 0 ? [`Su página lleva: ${includes.map((i) => NFC_INCLUDE_LABELS[i]).join(', ')}`] : []),
         `Precio: ${priceText(unitPriceCents, quantity)}`,
-        ...(card ? cardSummary(card, files.length) : []),
+        ...(card ? cardSummary(card, photoSlots) : []),
       ];
     }
 

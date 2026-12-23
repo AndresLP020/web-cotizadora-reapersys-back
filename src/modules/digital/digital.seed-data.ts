@@ -1,4 +1,4 @@
-import type { FieldKey, NfcQuantityTier } from './digital.constants';
+import type { FieldKey, NfcLevel, NfcQuantityTier } from './digital.constants';
 import type { TemplateColors } from './schemas/digital-template.schema';
 import type { SiteNfcDesign } from './nfc-card.content';
 import type { NfcColors } from './schemas/nfc-design.schema';
@@ -260,9 +260,10 @@ export const seedNfcDesigns: { slug: string; name: string; colors: NfcColors }[]
 ];
 
 /** Colores [tarjeta, borde, texto, secundario, acento, sobre acento, botón, texto del botón] de cada diseño que dibuja el sitio. */
-const siteCard = (slug: SiteNfcDesign, name: string, [card, line, ink, muted, accent, onAccent, btn, onBtn]: [string, string, string, string, string, string, string, string]) => ({
+const siteCard = (slug: SiteNfcDesign, name: string, [card, line, ink, muted, accent, onAccent, btn, onBtn]: [string, string, string, string, string, string, string, string], nivel: NfcLevel = 'estandar') => ({
   slug,
   name,
+  nivel,
   demoPath: `/tarjetas-nfc/demo/${slug}`,
   colors: { card, line, ink, muted, accent, onAccent, btn, onBtn } satisfies NfcColors,
 });
@@ -288,11 +289,31 @@ export const seedSiteNfcDesigns = [
   siteCard('ferreteria', 'Ferretería', ['#1F2937', '#374151', '#F59E0B', '#E5E7EB', '#F59E0B', '#1F2937', '#F59E0B', '#1F2937']),
   siteCard('papeleria', 'Papelería', ['#FFFEF7', '#BFDBFE', '#1E3A8A', '#EF4444', '#2563EB', '#FFFFFF', '#2563EB', '#FFFFFF']),
   siteCard('taller-mecanico', 'Taller mecánico', ['#0A0A0A', '#27272A', '#FFFFFF', '#FB7185', '#E11D48', '#FFFFFF', '#E11D48', '#FFFFFF']),
+  // Premium
+  siteCard('corporativo-circuito', 'Corporativo circuito', ['#050B1F', '#14304F', '#E8F6FF', '#8FB3C9', '#22D3EE', '#050B1F', '#22D3EE', '#050B1F'], 'premium'),
+  siteCard('corporativo-titanio', 'Corporativo titanio', ['#0E1116', '#2A313B', '#F1F3F6', '#A6AEBA', '#C7CDD6', '#0E1116', '#F1F3F6', '#0E1116'], 'premium'),
+  siteCard('corporativo-red-de-datos', 'Corporativo red de datos', ['#030807', '#12352A', '#E6FFF5', '#86B8A5', '#10B981', '#030807', '#10B981', '#030807'], 'premium'),
+  siteCard('floreria', 'Florería', ['#F7F1EA', '#E3D8CB', '#1E3328', '#6C7A70', '#B89458', '#FFFFFF', '#1E3328', '#F7F1EA'], 'premium'),
+  siteCard('decoracion-de-eventos', 'Decoración de eventos', ['#FFF8F2', '#EADCD3', '#2B1B3D', '#6F6279', '#C9A45C', '#FFFFFF', '#2B1B3D', '#FFF8F2'], 'premium'),
+  siteCard('servicio-de-meseros', 'Servicio de meseros', ['#0B0B0C', '#2C2A26', '#F6F2EA', '#B5AE9F', '#F6E2A8', '#0B0B0C', '#F6F2EA', '#0B0B0C'], 'premium'),
+  siteCard('inmobiliaria-de-lujo', 'Inmobiliaria de lujo', ['#10151C', '#2E3744', '#F4F1EB', '#A8ADB5', '#C8B08A', '#10151C', '#C8B08A', '#10151C'], 'premium'),
+  siteCard('spa-y-bienestar', 'Spa y bienestar', ['#EFEBE0', '#D8D4C4', '#3B4032', '#6E7363', '#8E9A84', '#FFFFFF', '#3B4032', '#EFEBE0'], 'premium'),
+  siteCard('joyeria', 'Joyería', ['#0D0C0A', '#3A352C', '#F5EFE2', '#B0A690', '#D8B878', '#0D0C0A', '#D8B878', '#0D0C0A'], 'premium'),
+  siteCard('taqueria-premium', 'Taquería de autor', ['#0E0C0A', '#33291F', '#F3E9DA', '#C9A88E', '#C9A88E', '#0E0C0A', '#F3E9DA', '#0E0C0A'], 'premium'),
+  siteCard('abarrotes-premium', 'Abarrotes La Esquina', ['#FBF6EC', '#E0D8C6', '#14213D', '#5B6275', '#1F3A8A', '#FFFFFF', '#1F3A8A', '#FFFFFF'], 'premium'),
+  siteCard('polleria-premium', 'Pollos a la brasa', ['#121110', '#33291F', '#F5EDE3', '#E0B596', '#F26B1D', '#121110', '#F26B1D', '#121110'], 'premium'),
+  siteCard('carniceria-premium', 'Carnicería de cortes finos', ['#F2EBDD', '#DCCFB8', '#3E0D11', '#7C5A50', '#C9A47A', '#3E0D11', '#3E0D11', '#F2EBDD'], 'premium'),
+  siteCard('panaderia-premium', 'Panadería artesanal', ['#F7EFE3', '#E2D3BD', '#3A2412', '#7D6148', '#6B3E1F', '#FFFFFF', '#6B3E1F', '#FFFFFF'], 'premium'),
+  siteCard('tortilleria-premium', 'Tortillería artesanal', ['#F3E3B5', '#E0CC98', '#2B2A4C', '#5E5C78', '#2B2A4C', '#F3E3B5', '#2B2A4C', '#F3E3B5'], 'premium'),
+  siteCard('fruteria-premium', 'Frutería de la huerta', ['#FFFDF8', '#E3E6D8', '#1F4D2B', '#5F7A65', '#F28C28', '#FFFFFF', '#1F4D2B', '#FFFDF8'], 'premium'),
+  siteCard('ferreteria-premium', 'Ferretería industrial', ['#16191D', '#343A42', '#EEF0F2', '#C7CDD4', '#FF6A13', '#16191D', '#FF6A13', '#16191D'], 'premium'),
+  siteCard('papeleria-premium', 'Papelería e impresión', ['#FBFAF6', '#DADCE8', '#1B2A6B', '#5D668F', '#FF5E8A', '#FFFFFF', '#1B2A6B', '#FBFAF6'], 'premium'),
+  siteCard('taller-mecanico-premium', 'Taller de alto rendimiento', ['#0B0C0E', '#2C2F35', '#F2F2F2', '#B9BCC2', '#F5C518', '#0B0C0E', '#F5C518', '#0B0C0E'], 'premium'),
 ];
 
-export const seedNfcPriceTiers: { quantity: NfcQuantityTier; unitPriceCents: null; quoteOnly: boolean }[] = [
-  { quantity: 1, unitPriceCents: null, quoteOnly: false },
-  { quantity: 10, unitPriceCents: null, quoteOnly: false },
-  { quantity: 25, unitPriceCents: null, quoteOnly: false },
-  { quantity: 50, unitPriceCents: null, quoteOnly: true },
+export const seedNfcPriceTiers: { quantity: NfcQuantityTier; unitPriceCents: null; premiumUnitPriceCents: null; quoteOnly: boolean }[] = [
+  { quantity: 1, unitPriceCents: null, premiumUnitPriceCents: null, quoteOnly: false },
+  { quantity: 10, unitPriceCents: null, premiumUnitPriceCents: null, quoteOnly: false },
+  { quantity: 25, unitPriceCents: null, premiumUnitPriceCents: null, quoteOnly: false },
+  { quantity: 50, unitPriceCents: null, premiumUnitPriceCents: null, quoteOnly: true },
 ];

@@ -5,7 +5,7 @@ import { containsText, trusted } from '../../database/query-operators';
 import { actorOf, type AuthenticatedUser } from '../../security/auth.types';
 import { pageOf } from '../admin/admin.dto';
 import { AuditService } from '../audit/audit.service';
-import { NFC_QUANTITY_TIERS, NFC_QUOTE_ONLY_TIER, type NfcQuantityTier } from './digital.constants';
+import { NFC_QUANTITY_TIERS, NFC_QUOTE_ONLY_TIER, type NfcLevel, type NfcQuantityTier } from './digital.constants';
 import type { CreateNfcDesignDto, ProductListQuery, UpdateNfcDesignDto, UpdateNfcPricingDto } from './digital.dto';
 import { assertPublishable, slugify } from './digital.service';
 import { assetPath, demoPathOf, ProductImagesService, type UploadedImage } from './product-images.service';
@@ -21,6 +21,8 @@ function toPublic(d: Doc<NfcDesign>) {
   return {
     slug: d.slug,
     name: d.name,
+    // Los diseños anteriores a los Premium no traen nivel.
+    nivel: d.nivel ?? 'estandar',
     demoUrl: d.demoUrl,
     colors: { ...d.colors },
     frontImagePath: assetPath(base, 'front', d.frontImage),
@@ -84,15 +86,15 @@ export class NfcService {
       tiers: NFC_QUANTITY_TIERS.map((quantity) => {
         const tier = byQuantity.get(quantity);
         const quoteOnly = quantity === NFC_QUOTE_ONLY_TIER || (tier?.quoteOnly ?? false);
-        return { quantity, unitPriceCents: quoteOnly ? null : (tier?.unitPriceCents ?? null), quoteOnly };
+        return { quantity, unitPriceCents: quoteOnly ? null : (tier?.unitPriceCents ?? null), premiumUnitPriceCents: quoteOnly ? null : (tier?.premiumUnitPriceCents ?? null), quoteOnly };
       }),
     };
   }
 
   /** Precio por tarjeta vigente de un tramo (null = «Por cotizar»). */
-  async unitPriceFor(quantity: NfcQuantityTier): Promise<number | null> {
+  async unitPriceFor(quantity: NfcQuantityTier, nivel: NfcLevel = 'estandar'): Promise<number | null> {
     const tier = (await this.pricing()).tiers.find((t) => t.quantity === quantity);
-    return tier?.unitPriceCents ?? null;
+    return (nivel === 'premium' ? tier?.premiumUnitPriceCents : tier?.unitPriceCents) ?? null;
   }
 
   async getAsset(slug: string, asset: 'preview' | 'favicon' | 'front' | 'back') {
@@ -227,7 +229,13 @@ export class NfcService {
       const quoteOnly = tier.quantity === NFC_QUOTE_ONLY_TIER;
       await this.tiers.updateOne(
         { quantity: tier.quantity },
-        { $set: { unitPriceCents: quoteOnly ? null : tier.unitPriceCents, quoteOnly } },
+        {
+          $set: {
+            unitPriceCents: quoteOnly ? null : tier.unitPriceCents,
+            ...(quoteOnly ? { premiumUnitPriceCents: null } : tier.premiumUnitPriceCents === undefined ? {} : { premiumUnitPriceCents: tier.premiumUnitPriceCents }),
+            quoteOnly,
+          },
+        },
         { upsert: true, runValidators: true },
       );
     }

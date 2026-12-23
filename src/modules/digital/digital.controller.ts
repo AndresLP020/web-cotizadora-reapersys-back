@@ -30,7 +30,7 @@ import { Types } from 'mongoose';
 import { AdminRoute, CurrentUser, RequirePermissions } from '../../security/admin.guard';
 import type { AuthenticatedUser } from '../../security/auth.types';
 import { IdParam } from '../admin/admin.dto';
-import { MAX_ORDER_AUDIO_BYTES, MAX_ORDER_PHOTO_BYTES, MAX_ORDER_PHOTOS } from './digital.constants';
+import { MAX_CARD_PDF_BYTES, MAX_ORDER_AUDIO_BYTES, MAX_ORDER_PHOTOS } from './digital.constants';
 import {
   CardFileParam,
   CardSlugParam,
@@ -60,16 +60,26 @@ import { DigitalGiftsService, type GiftMediaFile } from './digital-gifts.service
 import { DigitalOrdersService } from './digital-orders.service';
 import { DigitalService } from './digital.service';
 import { MAX_IMAGE_BYTES } from './link-preview';
-import { NFC_PHOTO_SLOTS } from './nfc-card.content';
+import { MAX_CARD_FILES } from './nfc-card.content';
 import { NfcCardsService } from './nfc-cards.service';
 import { NfcService } from './nfc.service';
 import { ProductImagesService, type UploadedImage } from './product-images.service';
+
+/** JSON del formulario: una tarjeta con sus 8 propiedades y todos sus textos al tope cabe de sobra. */
+const MAX_PAYLOAD_BYTES = 40_000;
+/** Archivos de un pedido: las fotos de un detalle o los de la tarjeta que más lleva (el servicio revisa el tope de cada uno). */
+const MAX_ORDER_FILES = Math.max(MAX_ORDER_PHOTOS, MAX_CARD_FILES);
 
 /** Cabecera de las claves de enlaces privados (la misma del panel de invitaciones; no va en la URL de la API). */
 const HOST_KEY_HEADER = 'x-host-key';
 
 const imageFile = (content: { content: Buffer; contentType: string }) =>
-  new StreamableFile(content.content, { type: content.contentType, length: content.content.length });
+  new StreamableFile(content.content, {
+    type: content.contentType,
+    length: content.content.length,
+    // Un PDF que subió un cliente se descarga; nunca se abre dentro del dominio de la API.
+    ...(content.contentType === 'application/pdf' ? { disposition: 'attachment; filename="presentacion.pdf"' } : {}),
+  });
 
 /**
  * Foto o canción con soporte de rangos (Range: bytes=…): Safari no reproduce audio si el servidor no responde 206.
@@ -180,13 +190,14 @@ export class PublicDigitalGiftsController {
 }
 
 /** Fotos de la tarjeta e imagen para compartir (el frente, que genera el navegador). */
+/** El tope por archivo es el de la presentación en PDF (10 MB); el de las fotos (5 MB) lo revisa validateCardFiles. */
 const cardFiles = () =>
   FileFieldsInterceptor(
     [
-      { name: 'photos', maxCount: NFC_PHOTO_SLOTS.length },
+      { name: 'photos', maxCount: MAX_CARD_FILES },
       { name: 'share', maxCount: 1 },
     ],
-    { limits: { fileSize: MAX_ORDER_PHOTO_BYTES, files: NFC_PHOTO_SLOTS.length + 1, fields: 1, fieldSize: 20_000 } },
+    { limits: { fileSize: MAX_CARD_PDF_BYTES, files: MAX_CARD_FILES + 1, fields: 1, fieldSize: MAX_PAYLOAD_BYTES } },
   );
 interface CardFiles {
   photos?: UploadedImage[];
@@ -253,18 +264,18 @@ export class DigitalOrdersController {
   @HttpCode(HttpStatus.CREATED)
   // Límite estricto por IP: 5 pedidos cada 10 minutos.
   @Throttle({ default: { limit: 5, ttl: 10 * 60 * 1000 } })
-  // El tope por archivo es el de la canción (10 MB); el de las fotos (5 MB) lo revisa validatePhotos.
+  // El tope por archivo es el de la canción y el PDF (10 MB); el de las fotos (5 MB) lo revisa el servicio.
   @UseInterceptors(
     FileFieldsInterceptor(
       [
-        { name: 'photos', maxCount: MAX_ORDER_PHOTOS },
+        { name: 'photos', maxCount: MAX_ORDER_FILES },
         { name: 'audio', maxCount: 1 },
       ],
-      { limits: { fileSize: MAX_ORDER_AUDIO_BYTES, files: MAX_ORDER_PHOTOS + 1, fields: 2, fieldSize: 20_000 } },
+      { limits: { fileSize: MAX_ORDER_AUDIO_BYTES, files: MAX_ORDER_FILES + 1, fields: 2, fieldSize: MAX_PAYLOAD_BYTES } },
     ),
   )
   @ApiConsumes('multipart/form-data', 'application/json')
-  @ApiBody({ description: 'multipart: `payload` (JSON de CreateDigitalOrderDto), hasta 6 `photos` y una `audio` (canción); o el JSON directo sin archivos.' })
+  @ApiBody({ description: 'multipart: `payload` (JSON de CreateDigitalOrderDto), `photos` (6 en un detalle; en una tarjeta, las de su diseño) y una `audio` (canción); o el JSON directo sin archivos.' })
   @ApiOperation({ summary: 'Pide un detalle digital o tarjetas NFC; llega al panel como prospecto. No se cobra en línea.' })
   @ApiCreatedResponse({ description: '{ received: true, reference }' })
   @ApiTooManyRequestsResponse({ description: 'Demasiadas solicitudes desde la misma IP.' })

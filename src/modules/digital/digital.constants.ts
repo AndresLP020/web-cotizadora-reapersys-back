@@ -78,6 +78,9 @@ export const MAX_ORDER_PHOTOS = 6;
 export const MAX_ORDER_PHOTO_BYTES = 5_000_000;
 export const ORDER_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
+/** Presentación en PDF que descarga la página de una tarjeta NFC corporativa. */
+export const MAX_CARD_PDF_BYTES = 10_000_000;
+
 /** Canción que sube quien envía el detalle: un archivo de audio por pedido (privado hasta que se publica el detalle). */
 export const MAX_ORDER_AUDIO_BYTES = 10_000_000;
 export const ORDER_AUDIO_TYPES = ['audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav'];
@@ -97,6 +100,10 @@ export const NFC_INCLUDE_LABELS: Record<NfcInclude, string> = {
   social: 'Redes sociales',
   portfolio: 'Sitio o portafolio',
 };
+
+/** Nivel de un diseño: los Premium llevan insignia, filtro y precio propios en el sitio. */
+export const NFC_LEVELS = ['estandar', 'premium'] as const;
+export type NfcLevel = (typeof NFC_LEVELS)[number];
 
 /** Tramos de cantidad de tarjetas. El último (50+) siempre se cotiza. */
 export const NFC_QUANTITY_TIERS = [1, 10, 25, 50] as const;

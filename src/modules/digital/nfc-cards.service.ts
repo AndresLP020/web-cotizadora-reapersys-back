@@ -11,7 +11,7 @@ import { NFC_CARD_PHOTOS_BUCKET, ORDER_PHOTOS_BUCKET, RESERVED_CARD_SLUGS } from
 import { slugify } from './digital.service';
 import { sniffImageType } from './link-preview';
 import { isSiteNfcDesign, type NfcPhotoSlot, parseCardContent, parsePhotoSlots } from './nfc-card.content';
-import { validatePhotos } from './order-files';
+import { validateCardFiles } from './order-files';
 import { ProductImagesService, type UploadedImage } from './product-images.service';
 import { NfcCard, type NfcCardPhoto } from './schemas/nfc-card.schema';
 
@@ -101,7 +101,7 @@ export class NfcCardsService {
     const content = parseCardContent(card.design, dto.content);
     const slots = parsePhotoSlots(card.design, dto.photoSlots, files.length);
     const kept = card.photos.filter((p) => dto.keep.includes(p.slot) && !slots.includes(p.slot));
-    const types = validatePhotos(files);
+    const types = validateCardFiles(files, slots);
     const shareType = this.shareType(share);
     const added: Types.ObjectId[] = [];
     try {

@@ -11,6 +11,10 @@ export class NfcPriceTier {
   @Prop({ type: Number, default: null, min: 0 })
   unitPriceCents!: number | null;
 
+  /** Precio por tarjeta de los diseños Premium, en centavos. null = «Por cotizar». */
+  @Prop({ type: Number, default: null, min: 0 })
+  premiumUnitPriceCents!: number | null;
+
   /** El tramo se cotiza siempre (50+), aunque tenga precio de referencia. */
   @Prop({ default: false })
   quoteOnly!: boolean;

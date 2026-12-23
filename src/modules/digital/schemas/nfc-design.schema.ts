@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HEX_COLOR, PRODUCT_STATUSES, type ProductStatus, SLUG_PATTERN } from '../digital.constants';
+import { HEX_COLOR, NFC_LEVELS, type NfcLevel, PRODUCT_STATUSES, type ProductStatus, SLUG_PATTERN } from '../digital.constants';
 import { LinkPreview, LinkPreviewSchema, StoredImage, StoredImageSchema } from './link-preview.schema';
 
 /** Colores de la tarjeta (card/line/ink/muted/accent) y de su página de contacto (accent/btn). */
@@ -35,6 +35,10 @@ export class NfcDesign {
 
   @Prop({ required: true, trim: true, maxlength: 80 })
   name!: string;
+
+  /** Los Premium llevan insignia, filtro y precio propios. */
+  @Prop({ type: String, required: true, enum: NFC_LEVELS, default: 'estandar' })
+  nivel!: NfcLevel;
 
   /** Página de contacto de demostración (https). Vacía = aún no se puede publicar. */
   @Prop({ trim: true, maxlength: 500, default: '' })

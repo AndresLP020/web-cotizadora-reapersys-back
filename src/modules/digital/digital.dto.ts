@@ -258,6 +258,13 @@ export class NfcPriceTierDto {
   @Min(0)
   @Max(MAX_PRICE_CENTS)
   unitPriceCents!: number | null;
+
+  @ApiPropertyOptional({ description: 'Precio por tarjeta de los diseños Premium. null = «Por cotizar»; sin enviarlo, no cambia.', nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_PRICE_CENTS)
+  premiumUnitPriceCents?: number | null;
 }
 
 export class UpdateNfcPricingDto {
@@ -272,7 +279,7 @@ export class UpdateNfcPricingDto {
 // ---------------------------------------------------------------- pedidos
 
 /**
- * Pedido desde el sitio (multipart: campo `payload` con este JSON y hasta 6 archivos `photos`).
+ * Pedido desde el sitio (multipart: campo `payload` con este JSON y los archivos `photos`).
  * Los datos personalizados se validan contra los campos de la plantilla en el servicio.
  */
 export class CreateDigitalOrderDto {
