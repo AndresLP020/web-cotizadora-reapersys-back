@@ -6,6 +6,8 @@ import { containsText } from '../../database/query-operators';
 import { actorOf, type AuthenticatedUser } from '../../security/auth.types';
 import { pageOf } from '../admin/admin.dto';
 import { AuditService } from '../audit/audit.service';
+import { BillingService } from '../billing/billing.service';
+import type { ContractListItem } from '../billing/contract-view';
 import { LeadsService, type RequestContext } from '../leads/leads.service';
 import { type DigitalOrder, type DigitalOrderField, type DigitalOrderPhoto, Lead } from '../leads/schemas/lead.schema';
 import {
@@ -113,9 +115,10 @@ function cardSummary(card: NfcCardContent, slots: readonly NfcPhotoSlot[]): stri
   ];
 }
 
-function priceText(unitPriceCents: number | null, quantity: number): string {
+function priceText(unitPriceCents: number | null, quantity: number, monthly = false): string {
   if (unitPriceCents === null) return 'Por cotizar';
-  return quantity > 1 ? `${formatMXN(unitPriceCents)} por tarjeta · total ${formatMXN(unitPriceCents * quantity)}` : formatMXN(unitPriceCents);
+  const each = monthly ? ' al mes' : '';
+  return quantity > 1 ? `${formatMXN(unitPriceCents)}${each} por tarjeta · total ${formatMXN(unitPriceCents * quantity)}${each}` : `${formatMXN(unitPriceCents)}${each}`;
 }
 
 /**
@@ -136,6 +139,7 @@ export class DigitalOrdersService {
     private readonly audit: AuditService,
     private readonly gifts: DigitalGiftsService,
     private readonly cards: NfcCardsService,
+    private readonly billing: BillingService,
   ) {}
 
   /** Pedido desde el sitio. Con el honeypot lleno se responde igual pero no se guarda nada. No se cobra en línea. */
@@ -162,6 +166,7 @@ export class DigitalOrdersService {
         demoUrl: template.demoUrl,
         quantity: 1,
         unitPriceCents: template.priceCents,
+        billing: 'once',
         fields,
         photos: [],
         includes: [],
@@ -192,6 +197,7 @@ export class DigitalOrdersService {
         demoUrl: design.demoUrl,
         quantity,
         unitPriceCents,
+        billing: 'monthly',
         fields: [],
         photos: [],
         audience: dto.audience,
@@ -204,7 +210,7 @@ export class DigitalOrdersService {
         `Cantidad: ${quantity === NFC_QUOTE_ONLY_TIER ? '50 o más (cotizar)' : quantity}`,
         ...(dto.audience ? [`Para: ${NFC_AUDIENCE_LABELS[dto.audience]}`] : []),
         ...(includes.length > 0 ? [`Su página lleva: ${includes.map((i) => NFC_INCLUDE_LABELS[i]).join(', ')}`] : []),
-        `Precio: ${priceText(unitPriceCents, quantity)}`,
+        `Renta: ${priceText(unitPriceCents, quantity, true)}`,
         ...(card ? cardSummary(card, photoSlots) : []),
       ];
     }
@@ -268,13 +274,13 @@ export class DigitalOrdersService {
     ]);
     const byStatus = Object.fromEntries(counts.map((c) => [c._id, c.n]));
     const ids = items.map((l) => l._id);
-    const [gifts, cards] = await Promise.all([this.gifts.forOrders(ids), this.cards.forOrders(ids)]);
+    const [gifts, cards, contracts] = await Promise.all([this.gifts.forOrders(ids), this.cards.forOrders(ids), this.billing.forSources('order', ids)]);
     return {
       page,
       pageSize,
       total,
       counts: { new: byStatus.new ?? 0, in_progress: byStatus.in_progress ?? 0, delivered: byStatus.delivered ?? 0 },
-      items: items.map((l) => this.toAdmin(l, gifts.get(l._id.toString()) ?? null, cards.get(l._id.toString()) ?? null)),
+      items: items.map((l) => this.toAdmin(l, gifts.get(l._id.toString()) ?? null, cards.get(l._id.toString()) ?? null, contracts.get(l._id.toString()) ?? null)),
     };
   }
 
@@ -302,8 +308,8 @@ export class DigitalOrdersService {
       before: { fulfillment: lead.digitalOrder?.fulfillment ?? 'new', deliveredUrl: lead.digitalOrder?.deliveredUrl ?? null },
       after: { ...dto },
     });
-    const [gifts, cards] = await Promise.all([this.gifts.forOrders([lead._id]), this.cards.forOrders([lead._id])]);
-    return this.toAdmin(updated!, gifts.get(lead._id.toString()) ?? null, cards.get(lead._id.toString()) ?? null);
+    const [gifts, cards, contracts] = await Promise.all([this.gifts.forOrders([lead._id]), this.cards.forOrders([lead._id]), this.billing.forSources('order', [lead._id])]);
+    return this.toAdmin(updated!, gifts.get(lead._id.toString()) ?? null, cards.get(lead._id.toString()) ?? null, contracts.get(lead._id.toString()) ?? null);
   }
 
   /** Foto subida por el cliente (solo el panel; nunca pública). */
@@ -328,7 +334,7 @@ export class DigitalOrdersService {
     return lead;
   }
 
-  private toAdmin(l: Doc<Lead>, gift: { slug: string; url: string } | null, publishedCard: CardSummary | null) {
+  private toAdmin(l: Doc<Lead>, gift: { slug: string; url: string } | null, publishedCard: CardSummary | null, contract: ContractListItem | null) {
     const o = l.digitalOrder!;
     const id = l._id.toString();
     return {
@@ -338,6 +344,8 @@ export class DigitalOrdersService {
       leadStatus: l.status,
       contact: { name: l.name, email: l.email, phone: l.phone ?? null },
       message: l.message,
+      /** Renta o compra registrada en Cobranza. */
+      contract,
       order: {
         kind: o.kind,
         slug: o.templateSlug,
@@ -345,6 +353,7 @@ export class DigitalOrdersService {
         demoUrl: o.demoUrl || null,
         quantity: o.quantity,
         unitPriceCents: o.unitPriceCents,
+        billing: o.billing ?? 'once',
         fields: (o.fields ?? []).map((f) => ({ key: f.key ?? null, label: f.label, value: f.value })),
         photos: (o.photos ?? []).map((p) => ({ fileId: p.fileId.toString(), contentType: p.contentType, size: p.size, slot: p.slot ?? null, path: `/admin/digital-orders/${id}/photos/${p.fileId.toString()}` })),
         audio: o.audio ? { contentType: o.audio.contentType, size: o.audio.size, path: `/admin/digital-orders/${id}/audio` } : null,

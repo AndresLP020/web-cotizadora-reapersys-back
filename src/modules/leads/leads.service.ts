@@ -85,4 +85,29 @@ export class LeadsService {
     this.logger.log(`Nuevo pedido digital ${lead.reference} (${order.digitalOrder.templateSlug}).`);
     return { reference: lead.reference };
   }
+
+  /** Avisa de una invitación creada en el sitio: el equipo la activa al confirmar el pago de su renta. */
+  async createFromInvitation(
+    request: { name: string; email: string; phone: string; message: string; consentVersion: string },
+    context: RequestContext,
+  ): Promise<{ reference: string }> {
+    const lead = await this.leadModel.create({
+      reference: generatePublicReference(),
+      name: request.name,
+      email: request.email,
+      phone: request.phone,
+      interest: 'invitation',
+      message: request.message.slice(0, 2000),
+      source: 'invitation',
+      status: 'new',
+      consent: { contact: true, textVersion: request.consentVersion, acceptedAt: new Date() },
+      requestMeta: {
+        ipHash: context.ip ? hashIp(context.ip, this.config.get('SESSION_SECRET')) : undefined,
+        userAgent: context.userAgent?.slice(0, 300),
+      },
+    });
+    await this.notifications.scheduleForNewLead(lead._id);
+    this.logger.log(`Nueva invitación por activar ${lead.reference}.`);
+    return { reference: lead.reference };
+  }
 }

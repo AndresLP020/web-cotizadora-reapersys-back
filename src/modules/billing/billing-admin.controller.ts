@@ -3,7 +3,7 @@ import { ApiOperation } from '@nestjs/swagger';
 import { AdminRoute, CurrentUser, RequirePermissions } from '../../security/admin.guard';
 import type { AuthenticatedUser } from '../../security/auth.types';
 import { IdParam } from '../admin/admin.dto';
-import { ContractListQuery, CreateContractDto, PaymentParam, RegisterPaymentDto, SummaryQuery, UpdateContractDto, VoidPaymentDto } from './billing.dto';
+import { ContractContentDto, ContractListQuery, CreateContractDto, PaymentParam, PaymentReportQuery, RegisterPaymentDto, SummaryQuery, UpdateContractDto, VoidPaymentDto } from './billing.dto';
 import { BillingService } from './billing.service';
 
 @Controller('admin')
@@ -54,6 +54,20 @@ export class BillingAdminController {
   @ApiOperation({ summary: 'Envía ahora un recordatorio de pago al cliente.' })
   remind(@CurrentUser() user: AuthenticatedUser, @Param() { id }: IdParam) {
     return this.billing.remindNow(user, id);
+  }
+
+  @Post('contracts/:id/content')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('billing:write')
+  @ApiOperation({ summary: 'Activa o pausa la tarjeta NFC o la invitación de la renta (su enlace abre o deja de abrir).' })
+  setContent(@CurrentUser() user: AuthenticatedUser, @Param() { id }: IdParam, @Body() dto: ContractContentDto) {
+    return this.billing.setContent(user, id, dto.live);
+  }
+
+  @Get('billing/payments')
+  @ApiOperation({ summary: 'Informe de pagos cobrados en un periodo, con totales por producto y forma de pago.' })
+  payments(@Query() query: PaymentReportQuery) {
+    return this.billing.paymentReport(query);
   }
 
   @Get('billing/summary')

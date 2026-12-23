@@ -1,6 +1,6 @@
 import { PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, Equals, IsArray, IsBoolean, IsDefined, IsEmail, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import {
   GALA_EVENT_TYPES,
   GALA_TEMPLATES,
@@ -93,6 +93,30 @@ export class CreateGalaInvitationDto {
 export class CreateInvitationDto {
   @Type(() => Number) @IsIn(INVITATION_TEMPLATES, { message: 'Plantilla inválida.' }) template!: InvitationTemplateId;
   @IsDefined({ message: 'Faltan los datos de la invitación.' }) @ValidateNested() @Type(() => InvitationContentDto) content!: InvitationContentDto;
+}
+
+export const INVITATION_CONSENT_VERSION = 'invitacion-2026-12';
+
+/** Contacto de quien pide la invitación en el sitio: se necesita para cobrar su renta y activarla. */
+export class InvitationContactDto {
+  @Transform(trim) @IsString() @Length(2, 120, { message: 'Escribe tu nombre (2 a 120 caracteres).' }) name!: string;
+  @Transform(trim) @IsEmail({}, { message: 'El correo electrónico no es válido.' }) @MaxLength(254) email!: string;
+  @Transform(trim) @Matches(/^\+?[\d\s-]{10,20}$/, { message: 'El WhatsApp no es válido.' }) phone!: string;
+  @IsBoolean() @Equals(true, { message: 'Se requiere tu autorización para atender tu invitación.' }) consent!: boolean;
+  /** Campo trampa para bots: debe llegar vacío. */
+  @IsOptional() @IsString() @MaxLength(0, { message: 'Solicitud inválida.' }) website?: string;
+}
+
+export class PublicCreateInvitationDto extends CreateInvitationDto {
+  @IsDefined({ message: 'Faltan tus datos de contacto.' }) @ValidateNested() @Type(() => InvitationContactDto) contact!: InvitationContactDto;
+}
+
+export class PublicCreateGalaInvitationDto extends CreateGalaInvitationDto {
+  @IsDefined({ message: 'Faltan tus datos de contacto.' }) @ValidateNested() @Type(() => InvitationContactDto) contact!: InvitationContactDto;
+}
+
+export class InvitationPricingDto {
+  @IsInt({ message: 'La renta debe estar en centavos enteros.' }) @Min(100) @Max(10_000_000) monthlyCents!: number;
 }
 
 /** Alta o edición desde el panel administrativo. */

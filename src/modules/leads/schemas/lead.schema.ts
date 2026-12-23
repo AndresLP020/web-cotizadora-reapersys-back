@@ -4,7 +4,7 @@ import mongoose, { type HydratedDocument, Types } from 'mongoose';
 export const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'converted', 'discarded'] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
 
-export const LEAD_SOURCES = ['contact_form', 'quote_builder', 'digital_order'] as const;
+export const LEAD_SOURCES = ['contact_form', 'quote_builder', 'digital_order', 'invitation'] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
 @Schema({ _id: false })
@@ -86,6 +86,10 @@ export class DigitalOrder {
   /** Precio unitario publicado al pedir; null = «Por cotizar». */
   @Prop({ type: Number, default: null })
   unitPriceCents!: number | null;
+
+  /** Cobro del precio: renta mensual (tarjetas NFC) o pago único. Los pedidos anteriores a las rentas no lo traen (pago único). */
+  @Prop({ type: String, enum: ['monthly', 'once'] })
+  billing?: 'monthly' | 'once';
 
   /** Datos personalizados (detalles) validados contra los campos de la plantilla. */
   @Prop({ type: [SchemaFactory.createForClass(DigitalOrderField)], default: [] })

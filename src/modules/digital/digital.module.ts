@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BillingModule } from '../billing/billing.module';
 import { LeadsModule } from '../leads/leads.module';
 import { DigitalDataModule } from './digital-data.module';
 import { DigitalGiftsService } from './digital-gifts.service';
@@ -27,7 +28,7 @@ import { ProductImagesService } from './product-images.service';
  * precios por cantidad). Los pedidos llegan al flujo de prospectos existente.
  */
 @Module({
-  imports: [DigitalDataModule, LeadsModule],
+  imports: [DigitalDataModule, LeadsModule, BillingModule],
   controllers: [
     PublicDigitalController,
     PublicDigitalGiftsController,

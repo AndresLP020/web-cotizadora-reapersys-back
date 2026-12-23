@@ -4,6 +4,10 @@ import { type HydratedDocument, Types } from 'mongoose';
 export const CONTRACT_TYPES = ['rental', 'purchase'] as const;
 export type ContractType = (typeof CONTRACT_TYPES)[number];
 
+/** De qué es la renta o la compra: los informes de ingresos se separan por producto. */
+export const CONTRACT_PRODUCTS = ['package', 'nfc_card', 'digital_gift', 'invitation'] as const;
+export type ContractProduct = (typeof CONTRACT_PRODUCTS)[number];
+
 export const CONTRACT_STATUSES = ['active', 'paused', 'cancelled', 'completed'] as const;
 export type ContractStatus = (typeof CONTRACT_STATUSES)[number];
 
@@ -25,6 +29,16 @@ export class Contract {
 
   @Prop({ required: true, enum: CONTRACT_STATUSES, default: 'active' })
   status!: ContractStatus;
+
+  @Prop({ type: String, required: true, enum: CONTRACT_PRODUCTS, default: 'package' })
+  product!: ContractProduct;
+
+  /** Pedido digital (colección leads) o invitación de la que sale. */
+  @Prop({ type: Types.ObjectId, index: true })
+  order?: Types.ObjectId;
+
+  @Prop({ type: Types.ObjectId, index: true })
+  invitation?: Types.ObjectId;
 
   @Prop({ type: Types.ObjectId, ref: 'Client', required: true, index: true })
   client!: Types.ObjectId;
@@ -57,6 +71,10 @@ export class Contract {
   /** Plazo mínimo en meses; 0 = sin plazo forzoso. */
   @Prop({ required: true, min: 0, max: 120, default: 0 })
   termMonths!: number;
+
+  /** Renta con término (invitaciones: el día del evento). No hay cobros ese día ni después. */
+  @Prop({ type: Date, default: null })
+  endDate!: Date | null;
 
   // --- compra
   @Prop({ type: Number, default: null })

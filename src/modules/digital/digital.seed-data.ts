@@ -311,9 +311,13 @@ export const seedSiteNfcDesigns = [
   siteCard('taller-mecanico-premium', 'Taller de alto rendimiento', ['#0B0C0E', '#2C2F35', '#F2F2F2', '#B9BCC2', '#F5C518', '#0B0C0E', '#F5C518', '#0B0C0E'], 'premium'),
 ];
 
-export const seedNfcPriceTiers: { quantity: NfcQuantityTier; unitPriceCents: null; premiumUnitPriceCents: null; quoteOnly: boolean }[] = [
-  { quantity: 1, unitPriceCents: null, premiumUnitPriceCents: null, quoteOnly: false },
-  { quantity: 10, unitPriceCents: null, premiumUnitPriceCents: null, quoteOnly: false },
-  { quantity: 25, unitPriceCents: null, premiumUnitPriceCents: null, quoteOnly: false },
+/** Detalle digital: pago único de $300. */
+export const SEED_GIFT_PRICE_CENTS = 300_00;
+
+/** Renta mensual por tarjeta: $100 estándar y $200 Premium. */
+export const seedNfcPriceTiers: { quantity: NfcQuantityTier; unitPriceCents: number | null; premiumUnitPriceCents: number | null; quoteOnly: boolean }[] = [
+  { quantity: 1, unitPriceCents: 100_00, premiumUnitPriceCents: 200_00, quoteOnly: false },
+  { quantity: 10, unitPriceCents: 100_00, premiumUnitPriceCents: 200_00, quoteOnly: false },
+  { quantity: 25, unitPriceCents: 100_00, premiumUnitPriceCents: 200_00, quoteOnly: false },
   { quantity: 50, unitPriceCents: null, premiumUnitPriceCents: null, quoteOnly: true },
 ];

@@ -77,6 +77,19 @@ export function addMonths(date: Date, months: number, anchorDay = date.getUTCDat
   return new Date(Date.UTC(year, monthIndex, day, 12));
 }
 
+/** Siguiente cobro de una renta; null si ya no hay cobros antes de su término (el día del término no se cobra). */
+export function nextDueWithin(due: Date, months: number, anchorDay: number | undefined, endDate: Date | null | undefined): Date | null {
+  const next = addMonths(due, months, anchorDay);
+  return endDate && next.getTime() >= endDate.getTime() ? null : next;
+}
+
+/** Cobros que faltan desde `due` hasta el término, contando el de `due` (mínimo 1). */
+export function chargesUntil(due: Date, endDate: Date, months = 1, anchorDay = due.getUTCDate()): number {
+  let count = 1;
+  while (addMonths(due, count * months, anchorDay).getTime() < endDate.getTime()) count += 1;
+  return count;
+}
+
 /** Días hasta el vencimiento contados desde hoy en México (negativo = atraso). */
 export function daysUntil(dueDate: Date | null | undefined, now: Date = new Date()): number | null {
   return dueDate ? daysBetween(localToday(now), toDay(dueDate)) : null;

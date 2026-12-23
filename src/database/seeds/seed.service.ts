@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types, type UpdateQuery } from 'mongoose';
 import { fromWholePesos } from '../../common/money/money';
-import { seedNfcDesigns, seedNfcPriceTiers, seedOccasions, seedSiteNfcDesigns, seedSiteTemplates, seedTemplates } from '../../modules/digital/digital.seed-data';
+import { SEED_GIFT_PRICE_CENTS, seedNfcDesigns, seedNfcPriceTiers, seedOccasions, seedSiteNfcDesigns, seedSiteTemplates, seedTemplates } from '../../modules/digital/digital.seed-data';
 import { AppConfigService } from '../../config/app-config.service';
 import { DigitalTemplate } from '../../modules/digital/schemas/digital-template.schema';
 import { NfcDesign } from '../../modules/digital/schemas/nfc-design.schema';
@@ -347,7 +347,7 @@ export class SeedService {
       report.digitalTemplates += await this.insertIfAbsent(
         this.digitalTemplates,
         { slug: template.slug },
-        { ...template, demoUrl: '', priceCents: null, status: 'draft', featured: false, sortOrder: (index + 1) * 10, preview: {} },
+        { ...template, demoUrl: '', priceCents: SEED_GIFT_PRICE_CENTS, status: 'draft', featured: false, sortOrder: (index + 1) * 10, preview: {} },
       );
     }
     // Detalles que dibuja el sitio: su demo es del propio sitio, así que ya pueden publicarse.
@@ -357,7 +357,7 @@ export class SeedService {
       report.digitalTemplates += await this.insertIfAbsent(
         this.digitalTemplates,
         { slug: template.slug },
-        { ...template, demoUrl: `${appUrl}${demoPath}`, priceCents: null, status: 'published', featured: false, sortOrder: firstSiteOrder + index * 10, preview: {} },
+        { ...template, demoUrl: `${appUrl}${demoPath}`, priceCents: SEED_GIFT_PRICE_CENTS, status: 'published', featured: false, sortOrder: firstSiteOrder + index * 10, preview: {} },
       );
     }
     for (const [index, design] of seedNfcDesigns.entries()) {

@@ -1,6 +1,6 @@
 import type { Types } from 'mongoose';
 import type { Client } from '../clients/schemas/client.schema';
-import { type DueState, daysUntil, dueStateOf } from './billing-dates';
+import { chargesUntil, type DueState, daysUntil, dueStateOf } from './billing-dates';
 import type { Contract } from './schemas/contract.schema';
 
 type Doc<T> = T & { _id: Types.ObjectId };
@@ -20,6 +20,7 @@ export interface ContractListItem {
   id: string;
   reference: string;
   type: Contract['type'];
+  product: Contract['product'];
   status: Contract['status'];
   client: { id: string; name: string; company?: string; email: string } | null;
   packageName: string;
@@ -33,6 +34,12 @@ export interface ContractListItem {
   dueState: DueState;
   daysUntilDue: number | null;
   startDate: Date;
+  /** Término de la renta (invitaciones: día del evento). */
+  endDate: Date | null;
+  /** Rentas con término: cobros que faltan; null si no tiene término. */
+  remainingCharges: number | null;
+  orderId: string | null;
+  invitationId: string | null;
   createdAt: Date;
 }
 
@@ -43,6 +50,7 @@ export function toContractListItem(contract: Doc<Contract>, client: Doc<Client> 
     id: contract._id.toString(),
     reference: contract.reference,
     type: contract.type,
+    product: contract.product ?? 'package',
     status: contract.status,
     client: client ? { id: client._id.toString(), name: client.name, company: client.company, email: client.email } : null,
     packageName: contract.packageName,
@@ -56,6 +64,10 @@ export function toContractListItem(contract: Doc<Contract>, client: Doc<Client> 
     dueState: dueStateOf(days),
     daysUntilDue: days,
     startDate: contract.startDate,
+    endDate: contract.endDate ?? null,
+    remainingCharges: contract.endDate ? (contract.nextDueDate ? chargesUntil(contract.nextDueDate, contract.endDate, contract.billingMonths, contract.billingDay) : 0) : null,
+    orderId: contract.order?.toString() ?? null,
+    invitationId: contract.invitation?.toString() ?? null,
     createdAt: contract.createdAt,
   };
 }

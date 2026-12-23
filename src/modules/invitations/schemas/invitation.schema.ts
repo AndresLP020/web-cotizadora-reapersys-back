@@ -83,6 +83,15 @@ export class GalaContent {
 }
 const GalaContentSchema = SchemaFactory.createForClass(GalaContent);
 
+/** Quien pidió la invitación en el sitio (solo lo ve el panel). */
+@Schema({ _id: false })
+export class InvitationContact {
+  @Prop({ type: String, required: true, trim: true, maxlength: 120 }) name!: string;
+  @Prop({ type: String, required: true, trim: true, lowercase: true, maxlength: 254 }) email!: string;
+  @Prop({ type: String, required: true, trim: true, maxlength: 20 }) phone!: string;
+}
+const InvitationContactSchema = SchemaFactory.createForClass(InvitationContact);
+
 /**
  * Invitación digital animada: se crea desde el editor del sitio (o el panel) y se ve en /i/[slug].
  * El anfitrión consulta las confirmaciones con una clave secreta (solo se guarda su hash).
@@ -115,6 +124,18 @@ export class Invitation {
 
   @Prop({ type: String, enum: ['editor', 'admin'], default: 'editor' })
   createdVia!: 'editor' | 'admin';
+
+  /** Contacto de quien la pidió; las creadas en el panel no lo traen. */
+  @Prop({ type: InvitationContactSchema })
+  contact?: InvitationContact;
+
+  /** Folio del prospecto con el que se avisó al equipo. */
+  @Prop({ type: String })
+  reference?: string;
+
+  /** Renta mensual publicada cuando se pidió, en centavos. */
+  @Prop({ type: Number, min: 1 })
+  monthlyCents?: number;
 
   /** Nota interna del panel administrativo. Nunca se publica. */
   @Prop({ type: String, trim: true, maxlength: 300, default: null })

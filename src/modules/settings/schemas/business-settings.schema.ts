@@ -92,6 +92,9 @@ export class PrivacyNoticeSettings {
 }
 const PrivacyNoticeSettingsSchema = SchemaFactory.createForClass(PrivacyNoticeSettings);
 
+/** Renta mensual de una invitación digital ($250) mientras no se cambie en el panel. */
+export const DEFAULT_INVITATION_MONTHLY_CENTS = 250_00;
+
 /** Configuración comercial (documento único con key = "default"). */
 @Schema({ collection: 'business_settings', timestamps: true })
 export class BusinessSettings {
@@ -131,6 +134,10 @@ export class BusinessSettings {
 
   @Prop({ type: ContactSettingsSchema, default: {} })
   contact!: ContactSettings;
+
+  /** Renta mensual de las invitaciones digitales, en centavos (se cobra hasta el evento). */
+  @Prop({ type: Number, min: 1, default: DEFAULT_INVITATION_MONTHLY_CENTS })
+  invitationMonthlyCents!: number;
 
   /** Condiciones comerciales generales incluidas en las cotizaciones. */
   @Prop({ type: [String], default: [] })

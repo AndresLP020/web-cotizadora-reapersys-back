@@ -7,14 +7,21 @@ import { AppConfigService } from '../../config/app-config.service';
 import { trusted } from '../../database/query-operators';
 import { actorOf, type AuthenticatedUser } from '../../security/auth.types';
 import { AuditService } from '../audit/audit.service';
+import { formatMXN } from '../../common/money/money';
+import { BillingService } from '../billing/billing.service';
+import type { ContractListItem } from '../billing/contract-view';
+import { LeadsService, type RequestContext } from '../leads/leads.service';
+import { BusinessSettings, DEFAULT_INVITATION_MONTHLY_CENTS } from '../settings/schemas/business-settings.schema';
+import { INVITATION_CONSENT_VERSION } from './invitations.dto';
 import type {
   AdminCreateGalaInvitationDto,
   AdminCreateInvitationDto,
   AdminUpdateInvitationDto,
-  CreateGalaInvitationDto,
-  CreateInvitationDto,
   CreateRsvpDto,
   GalaContentDto,
+  InvitationContactDto,
+  PublicCreateGalaInvitationDto,
+  PublicCreateInvitationDto,
 } from './invitations.dto';
 import { type GalaContent, galaEventTypeOf, Invitation, type InvitationContent } from './schemas/invitation.schema';
 import { InvitationRsvp } from './schemas/invitation-rsvp.schema';
@@ -79,13 +86,18 @@ function checkGala(gala: GalaContentDto) {
   if (galaEventTypeOf(gala.plantilla) !== gala.tipoEvento) throw new BadRequestException('El tipo de evento no corresponde a la plantilla.');
 }
 
-function toAdmin(i: Doc<Invitation>, rsvps?: { responses: number; attendees: number }) {
+function toAdmin(i: Doc<Invitation>, rsvps?: { responses: number; attendees: number }, contract: ContractListItem | null = null) {
   return {
     id: i._id.toString(),
     ...toPublic(i),
     status: i.status,
     createdVia: i.createdVia,
     internalNote: i.internalNote ?? null,
+    contact: i.contact ? { name: i.contact.name, email: i.contact.email, phone: i.contact.phone } : null,
+    reference: i.reference ?? null,
+    monthlyCents: i.monthlyCents ?? null,
+    /** Renta registrada en Cobranza. */
+    contract,
     responses: rsvps?.responses ?? 0,
     attendees: rsvps?.attendees ?? 0,
     createdAt: i.createdAt,
@@ -124,6 +136,9 @@ export class InvitationsService {
   constructor(
     @InjectModel(Invitation.name) private readonly invitations: Model<Invitation>,
     @InjectModel(InvitationRsvp.name) private readonly rsvps: Model<InvitationRsvp>,
+    @InjectModel(BusinessSettings.name) private readonly settings: Model<BusinessSettings>,
+    private readonly billing: BillingService,
+    private readonly leads: LeadsService,
     private readonly audit: AuditService,
     private readonly config: AppConfigService,
   ) {}
@@ -154,21 +169,73 @@ export class InvitationsService {
     throw new ConflictException('No se pudo generar un enlace; inténtalo de nuevo.');
   }
 
-  /** Alta desde el editor: devuelve el enlace y la clave del panel del anfitrión (solo esta vez). */
-  async createFromEditor(dto: CreateInvitationDto) {
+  // ------------------------------------------------------------------ renta
+
+  async pricing(): Promise<{ monthlyCents: number }> {
+    const settings = await this.settings.findOne({ key: 'default' }).select({ invitationMonthlyCents: 1 }).lean<Partial<BusinessSettings>>();
+    return { monthlyCents: settings?.invitationMonthlyCents ?? DEFAULT_INVITATION_MONTHLY_CENTS };
+  }
+
+  async updatePricing(actor: AuthenticatedUser, monthlyCents: number) {
+    const before = await this.pricing();
+    const updated = await this.settings.findOneAndUpdate({ key: 'default' }, { $set: { invitationMonthlyCents: monthlyCents } }, { returnDocument: 'after', runValidators: true }).lean<Doc<BusinessSettings>>();
+    if (!updated) throw new NotFoundException('La configuración no se ha inicializado.');
+    await this.audit.record({ action: 'invitation_pricing.updated', entityType: 'settings', entityId: updated._id, actor: actorOf(actor), before, after: { monthlyCents } });
+    return { monthlyCents };
+  }
+
+  /** Guarda la invitación pedida en el sitio como borrador («por activar») y avisa al equipo. */
+  private async request(
+    data: Pick<Invitation, 'slug' | 'family'> & Partial<Pick<Invitation, 'template' | 'content' | 'gala'>>,
+    contact: InvitationContactDto,
+    context: RequestContext,
+  ) {
     const hostKey = randomBytes(24).toString('base64url');
+    const { monthlyCents } = await this.pricing();
+    const doc = await this.invitations.create({
+      ...data,
+      status: 'draft',
+      hostKeyHash: sha256(hostKey),
+      createdVia: 'editor',
+      contact: { name: contact.name, email: contact.email, phone: contact.phone },
+      monthlyCents,
+    });
+    const event = data.gala ?? data.content!;
+    try {
+      const { reference } = await this.leads.createFromInvitation(
+        {
+          name: contact.name,
+          email: contact.email,
+          phone: contact.phone,
+          consentVersion: INVITATION_CONSENT_VERSION,
+          message: [
+            `Invitación digital: ${'nombres' in event ? event.nombres : `${event.festejado} ${event.eventoTitulo}`.trim()}`,
+            `Fecha del evento: ${event.fecha}`,
+            `Enlace: /i/${data.slug} (por activar)`,
+            `Renta: ${formatMXN(monthlyCents)} al mes, hasta el evento`,
+          ].join('\n'),
+        },
+        context,
+      );
+      await this.invitations.updateOne({ _id: doc._id }, { $set: { reference } });
+      return { slug: data.slug, hostKey, reference };
+    } catch (error) {
+      await this.invitations.deleteOne({ _id: doc._id });
+      throw error;
+    }
+  }
+
+  /** Alta desde el editor: devuelve el enlace, el folio y la clave del panel del anfitrión (solo esta vez). */
+  async createFromEditor(dto: PublicCreateInvitationDto, context: RequestContext) {
     const slug = await this.newSlug(slugBaseOf({ content: dto.content }));
-    await this.invitations.create({ slug, family: 'fiesta', template: dto.template, content: dto.content, status: 'published', hostKeyHash: sha256(hostKey), createdVia: 'editor' });
-    return { slug, hostKey };
+    return this.request({ slug, family: 'fiesta', template: dto.template, content: dto.content }, dto.contact, context);
   }
 
   /** Alta de una invitación de gala desde el editor (con enlace personalizado opcional). */
-  async createGalaFromEditor(dto: CreateGalaInvitationDto) {
+  async createGalaFromEditor(dto: PublicCreateGalaInvitationDto, context: RequestContext) {
     checkGala(dto.gala);
-    const hostKey = randomBytes(24).toString('base64url');
     const slug = await this.newSlug(slugBaseOf({ family: 'gala', gala: dto.gala }), dto.slug);
-    await this.invitations.create({ slug, family: 'gala', gala: dto.gala, status: 'published', hostKeyHash: sha256(hostKey), createdVia: 'editor' });
-    return { slug, hostKey };
+    return this.request({ slug, family: 'gala', gala: dto.gala }, dto.contact, context);
   }
 
   async rsvp(slug: string, dto: CreateRsvpDto, ip: string | undefined) {
@@ -209,8 +276,9 @@ export class InvitationsService {
 
   async list() {
     const docs = await this.invitations.find().sort({ updatedAt: -1 }).limit(500).lean<Doc<Invitation>[]>();
-    const counts = await this.rsvpCounts(docs.map((d) => d._id));
-    return { items: docs.map((d) => toAdmin(d, counts.get(d._id.toString()))) };
+    const ids = docs.map((d) => d._id);
+    const [counts, contracts] = await Promise.all([this.rsvpCounts(ids), this.billing.forSources('invitation', ids)]);
+    return { items: docs.map((d) => toAdmin(d, counts.get(d._id.toString()), contracts.get(d._id.toString()) ?? null)) };
   }
 
   async adminDetail(id: string) {
@@ -263,6 +331,8 @@ export class InvitationsService {
     if (dto.gala && !isGala) throw new BadRequestException('Esta invitación es de fiesta: edita su contenido de fiesta.');
     if (dto.gala) checkGala(dto.gala);
     if (dto.slug && dto.slug !== doc.slug) doc.slug = await this.newSlug('', dto.slug, doc._id);
+    const eventDate = (dto.gala ?? dto.content)?.fecha;
+    if (eventDate && eventDate !== (doc.gala ?? doc.content)?.fecha) await this.billing.moveEvent(actor, doc._id, eventDate);
     if (dto.template) doc.template = dto.template;
     if (dto.content) doc.content = dto.content;
     if (dto.gala) doc.gala = dto.gala;
@@ -283,6 +353,9 @@ export class InvitationsService {
   }
 
   async remove(actor: AuthenticatedUser, id: string) {
+    const found = await this.invitations.findById(id).select({ _id: 1 }).lean<Doc<Invitation>>();
+    const contract = found ? (await this.billing.forSources('invitation', [found._id])).get(id) : undefined;
+    if (contract && contract.status !== 'completed') throw new ConflictException(`Tiene una renta vigente (${contract.reference}): cancélala antes de eliminar la invitación.`);
     const doc = await this.invitations.findByIdAndDelete(id).lean<Doc<Invitation>>();
     if (!doc) throw new NotFoundException('Invitación no encontrada.');
     await this.rsvps.deleteMany({ invitation: doc._id });

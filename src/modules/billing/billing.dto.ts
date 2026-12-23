@@ -16,7 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { PageQuery } from '../admin/admin.dto';
-import { BILLING_MONTHS, type BillingMonths, CONTRACT_STATUSES, CONTRACT_TYPES, type ContractStatus, type ContractType } from './schemas/contract.schema';
+import { BILLING_MONTHS, type BillingMonths, CONTRACT_PRODUCTS, CONTRACT_STATUSES, CONTRACT_TYPES, type ContractProduct, type ContractStatus, type ContractType } from './schemas/contract.schema';
 import { PAYMENT_METHODS, type PaymentMethod } from './schemas/contract-payment.schema';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,6 +29,7 @@ const toInt = ({ value }: { value: unknown }) => (typeof value === 'string' && /
 export class ContractListQuery extends PageQuery {
   @IsOptional() @IsIn(CONTRACT_STATUSES) status?: ContractStatus;
   @IsOptional() @IsIn(CONTRACT_TYPES) type?: ContractType;
+  @IsOptional() @IsIn(CONTRACT_PRODUCTS) product?: ContractProduct;
   @IsOptional() @IsIn(['overdue', 'due_soon']) due?: 'overdue' | 'due_soon';
 }
 
@@ -41,6 +42,12 @@ export class NewClientDto {
 
 export class CreateContractDto {
   @IsIn(CONTRACT_TYPES) type!: ContractType;
+  @IsOptional() @IsIn(CONTRACT_PRODUCTS) product?: ContractProduct;
+  /** Pedido digital o invitación de la que sale (solo uno). */
+  @IsOptional() @IsMongoId() orderId?: string;
+  @IsOptional() @IsMongoId() invitationId?: string;
+  /** Renta con término: día del evento. */
+  @IsOptional() @Matches(DAY, DAY_MESSAGE) endDate?: string;
 
   @ValidateIf((o: CreateContractDto) => !o.newClient)
   @IsMongoId({ message: 'Selecciona un cliente o captura uno nuevo.' })
@@ -82,6 +89,8 @@ export class UpdateContractDto {
   @IsOptional() @IsInt() @Min(1) @Max(MAX_CENTS) totalCents?: number;
   /** null quita el próximo cobro. */
   @IsOptional() @ValidateIf((_, v) => v !== null) @Matches(DAY, DAY_MESSAGE) nextDueDate?: string | null;
+  /** null quita el término de la renta. */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @Matches(DAY, DAY_MESSAGE) endDate?: string | null;
   @IsOptional() @IsInt() @Min(0) @Max(120) termMonths?: number;
   @IsOptional() @IsBoolean() remindersEnabled?: boolean;
   @Transform(trim) @IsOptional() @IsString() @MaxLength(1000) notes?: string;
@@ -98,6 +107,16 @@ export class RegisterPaymentDto {
 
 export class VoidPaymentDto {
   @Transform(trim) @IsString() @Length(3, 300, { message: 'Indica el motivo (3 a 300 caracteres).' }) reason!: string;
+}
+
+export class ContractContentDto {
+  @IsBoolean() live!: boolean;
+}
+
+export class PaymentReportQuery {
+  @IsOptional() @Matches(DAY, DAY_MESSAGE) from?: string;
+  @IsOptional() @Matches(DAY, DAY_MESSAGE) to?: string;
+  @IsOptional() @IsIn(CONTRACT_PRODUCTS) product?: ContractProduct;
 }
 
 export class PaymentParam {

@@ -1,4 +1,4 @@
-import { addDays, addMonths, daysBetween, daysUntil, dueStateOf, lastMonths, localHour, localToday, parseDay, toDay } from './billing-dates';
+import { addDays, addMonths, chargesUntil, daysBetween, daysUntil, dueStateOf, lastMonths, localHour, localToday, nextDueWithin, parseDay, toDay } from './billing-dates';
 
 describe('billing-dates', () => {
   it('guarda los días a las 12:00 UTC y rechaza fechas inexistentes', () => {
@@ -42,5 +42,20 @@ describe('billing-dates', () => {
   it('lista los últimos meses del más antiguo al actual', () => {
     expect(lastMonths('2026-02-10', 4)).toEqual(['2025-11', '2025-12', '2026-01', '2026-02']);
     expect(lastMonths('2026-02-10', 1)).toEqual(['2026-02']);
+  });
+
+  it('una renta con término deja de cobrar el día del evento', () => {
+    const event = parseDay('2027-03-20');
+    // 5 ene, 5 feb y 5 mar: tres cobros antes del evento.
+    expect(chargesUntil(parseDay('2027-01-05'), event)).toBe(3);
+    // El día del evento no se cobra otro mes.
+    expect(chargesUntil(parseDay('2027-01-20'), event)).toBe(2);
+    // Siempre hay al menos un cobro, aunque el evento sea el mismo día.
+    expect(chargesUntil(event, event)).toBe(1);
+    expect(toDay(nextDueWithin(parseDay('2027-02-05'), 1, 5, event)!)).toBe('2027-03-05');
+    expect(nextDueWithin(parseDay('2027-03-05'), 1, 5, event)).toBeNull();
+    expect(toDay(nextDueWithin(parseDay('2027-03-05'), 1, 5, null)!)).toBe('2027-04-05');
+    // Conserva el día de cobro a fin de mes.
+    expect(chargesUntil(parseDay('2027-01-31'), parseDay('2027-04-01'), 1, 31)).toBe(3);
   });
 });

@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { type HydratedDocument, Types } from 'mongoose';
-import { CONTRACT_TYPES, type ContractType } from './contract.schema';
+import { CONTRACT_PRODUCTS, CONTRACT_TYPES, type ContractProduct, type ContractType } from './contract.schema';
 
 export const PAYMENT_METHODS = ['cash', 'transfer', 'card', 'other'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -17,6 +17,10 @@ export class ContractPayment {
   /** Tipo del contrato (copia para los reportes de ingresos). */
   @Prop({ required: true, enum: CONTRACT_TYPES })
   contractType!: ContractType;
+
+  /** Producto del contrato (copia para los informes). */
+  @Prop({ type: String, required: true, enum: CONTRACT_PRODUCTS, default: 'package' })
+  product!: ContractProduct;
 
   @Prop({ required: true, min: 1 })
   amountCents!: number;

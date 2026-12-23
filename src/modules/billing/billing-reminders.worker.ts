@@ -39,6 +39,7 @@ export class BillingRemindersWorker implements OnApplicationBootstrap, OnApplica
     if (this.running) return;
     this.running = true;
     try {
+      await this.billing.completeEnded();
       await this.billing.runReminders();
     } catch (error) {
       this.logger.error(`Error al generar recordatorios: ${(error as Error).message}`);
