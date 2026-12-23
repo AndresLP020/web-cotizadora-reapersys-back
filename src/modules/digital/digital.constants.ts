@@ -117,6 +117,11 @@ export const ORDER_PHOTOS_BUCKET = 'digital_order_photos';
 /** Bucket de GridFS para las canciones de los pedidos (privadas: el panel y, ya publicado, su detalle). */
 export const ORDER_AUDIO_BUCKET = 'digital_order_audio';
 
+/** Bucket de GridFS para las fotos y la imagen para compartir de las tarjetas NFC publicadas (/t/[slug]). */
+export const NFC_CARD_PHOTOS_BUCKET = 'nfc_card_photos';
+/** Enlaces /t/… que no puede usar una tarjeta (la de ReaperSys vive en el código del sitio). */
+export const RESERVED_CARD_SLUGS = ['andres-lopez', 'demo', 'editar'];
+
 /** Enlaces de los detalles publicados (/d/[slug]). «demo» queda reservado. */
 export const GIFT_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,58}[a-z0-9])$/;
 export const RESERVED_GIFT_SLUGS = ['demo'];

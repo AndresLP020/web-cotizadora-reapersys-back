@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { type HydratedDocument, Types } from 'mongoose';
+import mongoose, { type HydratedDocument, Types } from 'mongoose';
 
 export const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'converted', 'discarded'] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
@@ -55,6 +55,10 @@ export class DigitalOrderPhoto {
 
   @Prop({ required: true, min: 0 })
   size!: number;
+
+  /** Tarjetas NFC que dibuja el sitio: espacio del diseño (foto, look1…). */
+  @Prop({ trim: true, maxlength: 20 })
+  slot?: string;
 }
 
 export const DIGITAL_FULFILLMENT_STATUSES = ['new', 'in_progress', 'delivered'] as const;
@@ -101,6 +105,10 @@ export class DigitalOrder {
   /** NFC: lo que lleva la página de contacto. */
   @Prop({ type: [String], default: [] })
   includes!: string[];
+
+  /** NFC que dibuja el sitio: contenido de la tarjeta y su página, validado por parseCardContent (digital/nfc-card.content.ts). */
+  @Prop({ type: mongoose.Schema.Types.Mixed })
+  card?: object;
 
   /** Estado de la entrega (aparte del estado comercial del prospecto). */
   @Prop({ enum: DIGITAL_FULFILLMENT_STATUSES, default: 'new' })

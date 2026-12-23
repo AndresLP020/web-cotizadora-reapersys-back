@@ -1,5 +1,6 @@
 import type { FieldKey, NfcQuantityTier } from './digital.constants';
 import type { TemplateColors } from './schemas/digital-template.schema';
+import type { SiteNfcDesign } from './nfc-card.content';
 import type { NfcColors } from './schemas/nfc-design.schema';
 
 /**
@@ -256,6 +257,37 @@ export const seedNfcDesigns: { slug: string; name: string; colors: NfcColors }[]
     name: 'Creativo',
     colors: { card: '#3B0F4A', line: '#5A2370', ink: '#FFF5FF', muted: '#E3C2EA', accent: '#F0ABFC', onAccent: '#3B0F4A', btn: '#3B0F4A', onBtn: '#FFFFFF' },
   },
+];
+
+/** Colores [tarjeta, borde, texto, secundario, acento, sobre acento, botón, texto del botón] de cada diseño que dibuja el sitio. */
+const siteCard = (slug: SiteNfcDesign, name: string, [card, line, ink, muted, accent, onAccent, btn, onBtn]: [string, string, string, string, string, string, string, string]) => ({
+  slug,
+  name,
+  demoPath: `/tarjetas-nfc/demo/${slug}`,
+  colors: { card, line, ink, muted, accent, onAccent, btn, onBtn } satisfies NfcColors,
+});
+
+/**
+ * Tarjetas NFC que dibuja el propio sitio (frontend: features/digital/tarjetas). Su demo vive en el sitio, así que se
+ * publican desde el seed. Los colores solo se usan en la lista del panel: el diseño está en el código del sitio.
+ */
+export const seedSiteNfcDesigns = [
+  siteCard('ejecutivo-negro-y-oro', 'Ejecutivo negro y oro', ['#0C0B0A', '#3A3226', '#F3E3B3', '#B9A77C', '#D4AF37', '#0C0B0A', '#D4AF37', '#0C0B0A']),
+  siteCard('barberia', 'Barbería', ['#14213D', '#2B3A5E', '#FFFFFF', '#C9D1E3', '#C1121F', '#FFFFFF', '#C1121F', '#FFFFFF']),
+  siteCard('cafeteria', 'Cafetería', ['#F6EFE4', '#E2D3BD', '#3B2416', '#7A5C46', '#B5673A', '#FFFFFF', '#3B2416', '#FFFFFF']),
+  siteCard('boutique', 'Boutique', ['#F6E3E1', '#E6C9C5', '#4A2B32', '#8A5E66', '#B8924A', '#FFFFFF', '#4A2B32', '#FFFFFF']),
+  siteCard('creativo-holografico', 'Creativo holográfico', ['#C4B5FD', '#A5B4FC', '#0B0B12', '#3F3F55', '#67E8F9', '#0B0B12', '#0B0B12', '#FFFFFF']),
+  siteCard('consultorio-medico', 'Consultorio médico', ['#FFFFFF', '#D5E8E5', '#0B2E2B', '#3E5E5A', '#0F766E', '#FFFFFF', '#0F766E', '#FFFFFF']),
+  siteCard('taqueria', 'Taquería', ['#231A12', '#3B2D20', '#FFC72C', '#F28B82', '#D62828', '#FFFFFF', '#D62828', '#FFFFFF']),
+  siteCard('abarrotes', 'Abarrotes', ['#FACC15', '#E2B80F', '#0F1E46', '#1E3A8A', '#1D4ED8', '#FFFFFF', '#1D4ED8', '#FFFFFF']),
+  siteCard('polleria', 'Pollería', ['#EA580C', '#C94A08', '#FFF7ED', '#FDE68A', '#FDE68A', '#7C2D12', '#EA580C', '#FFFFFF']),
+  siteCard('carniceria', 'Carnicería', ['#18181B', '#2E2E33', '#FFFFFF', '#F87171', '#B91C1C', '#FFFFFF', '#B91C1C', '#FFFFFF']),
+  siteCard('panaderia', 'Panadería', ['#F7C6D4', '#E9AFC0', '#4A2C12', '#8A3B58', '#7C4A1E', '#FFFFFF', '#7C4A1E', '#FFFFFF']),
+  siteCard('tortilleria', 'Tortillería', ['#F2C94C', '#DDB235', '#1F3A1F', '#2F6B2F', '#2F6B2F', '#FFFFFF', '#2F6B2F', '#FFFFFF']),
+  siteCard('fruteria', 'Frutería', ['#FFFFFF', '#BBF7D0', '#14532D', '#E11D48', '#16A34A', '#FFFFFF', '#F43F5E', '#FFFFFF']),
+  siteCard('ferreteria', 'Ferretería', ['#1F2937', '#374151', '#F59E0B', '#E5E7EB', '#F59E0B', '#1F2937', '#F59E0B', '#1F2937']),
+  siteCard('papeleria', 'Papelería', ['#FFFEF7', '#BFDBFE', '#1E3A8A', '#EF4444', '#2563EB', '#FFFFFF', '#2563EB', '#FFFFFF']),
+  siteCard('taller-mecanico', 'Taller mecánico', ['#0A0A0A', '#27272A', '#FFFFFF', '#FB7185', '#E11D48', '#FFFFFF', '#E11D48', '#FFFFFF']),
 ];
 
 export const seedNfcPriceTiers: { quantity: NfcQuantityTier; unitPriceCents: null; quoteOnly: boolean }[] = [

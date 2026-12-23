@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import mongoose, { type Connection, type Types } from 'mongoose';
-import { ORDER_AUDIO_BUCKET, ORDER_PHOTOS_BUCKET, PRODUCT_IMAGES_BUCKET } from './digital.constants';
+import { NFC_CARD_PHOTOS_BUCKET, ORDER_AUDIO_BUCKET, ORDER_PHOTOS_BUCKET, PRODUCT_IMAGES_BUCKET } from './digital.constants';
 import { domainOf, downloadImage, fetchPreviewMeta, IMAGE_TYPES, LinkPreviewError, MAX_IMAGE_BYTES, sniffImageType } from './link-preview';
 import type { LinkPreview, StoredImage } from './schemas/link-preview.schema';
 
@@ -24,7 +24,7 @@ export interface LinkPreviewResult {
   fetchedAt: Date;
 }
 
-type Bucket = typeof PRODUCT_IMAGES_BUCKET | typeof ORDER_PHOTOS_BUCKET | typeof ORDER_AUDIO_BUCKET;
+type Bucket = typeof PRODUCT_IMAGES_BUCKET | typeof NFC_CARD_PHOTOS_BUCKET | typeof ORDER_PHOTOS_BUCKET | typeof ORDER_AUDIO_BUCKET;
 
 export function messageOf(error: unknown): string {
   return error instanceof LinkPreviewError ? error.message : 'No se pudo leer la vista previa.';

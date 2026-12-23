@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { type Model, Types, type UpdateQuery } from 'mongoose';
 import { fromWholePesos } from '../../common/money/money';
-import { seedNfcDesigns, seedNfcPriceTiers, seedOccasions, seedSiteTemplates, seedTemplates } from '../../modules/digital/digital.seed-data';
+import { seedNfcDesigns, seedNfcPriceTiers, seedOccasions, seedSiteNfcDesigns, seedSiteTemplates, seedTemplates } from '../../modules/digital/digital.seed-data';
 import { AppConfigService } from '../../config/app-config.service';
 import { DigitalTemplate } from '../../modules/digital/schemas/digital-template.schema';
 import { NfcDesign } from '../../modules/digital/schemas/nfc-design.schema';
@@ -362,6 +362,14 @@ export class SeedService {
     }
     for (const [index, design] of seedNfcDesigns.entries()) {
       report.nfcDesigns += await this.insertIfAbsent(this.nfcDesigns, { slug: design.slug }, { ...design, demoUrl: '', status: 'draft', sortOrder: (index + 1) * 10, preview: {} });
+    }
+    // Diseños que dibuja el sitio: su demo ya existe, así que se publican (después de los diseños base).
+    for (const [index, { demoPath, ...design }] of seedSiteNfcDesigns.entries()) {
+      report.nfcDesigns += await this.insertIfAbsent(
+        this.nfcDesigns,
+        { slug: design.slug },
+        { ...design, demoUrl: `${appUrl}${demoPath}`, status: 'published', sortOrder: 100 + index * 10, preview: {} },
+      );
     }
     for (const tier of seedNfcPriceTiers) {
       report.nfcPriceTiers += await this.insertIfAbsent(this.nfcPriceTiers, { quantity: tier.quantity }, tier);

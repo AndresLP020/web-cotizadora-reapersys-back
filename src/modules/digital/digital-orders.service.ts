@@ -13,24 +13,27 @@ import {
   FIELD_MAX_LENGTH,
   FIELD_MAX_LINES,
   MAX_ORDER_AUDIO_BYTES,
-  MAX_ORDER_PHOTO_BYTES,
   MAX_ORDER_PHOTOS,
   NFC_AUDIENCE_LABELS,
   NFC_INCLUDE_LABELS,
   NFC_QUOTE_ONLY_TIER,
   ORDER_AUDIO_BUCKET,
   ORDER_AUDIO_TYPES,
-  ORDER_PHOTO_TYPES,
   ORDER_PHOTOS_BUCKET,
   SITE_RENDERED_TEMPLATES,
 } from './digital.constants';
 import { type CreateDigitalOrderDto, DIGITAL_ORDER_CONSENT_VERSION, type OrderListQuery, type UpdateDigitalOrderDto } from './digital.dto';
 import { DigitalGiftsService } from './digital-gifts.service';
 import { DigitalService } from './digital.service';
-import { sniffAudioType, sniffImageType } from './link-preview';
+import { sniffAudioType } from './link-preview';
+import { isSiteNfcDesign, type NfcCardContent, parseCardContent, parsePhotoSlots } from './nfc-card.content';
+import { type CardSummary, NfcCardsService } from './nfc-cards.service';
 import { NfcService } from './nfc.service';
+import { validatePhotos } from './order-files';
 import { ProductImagesService, type UploadedImage } from './product-images.service';
 import type { TemplateField } from './schemas/digital-template.schema';
+
+export { validatePhotos };
 
 type Doc<T> = T & { _id: Types.ObjectId };
 
@@ -97,15 +100,15 @@ export function validateAudio(file: UploadedImage | undefined): string | null {
   return type;
 }
 
-/** Valida las fotos (cantidad, peso y tipo real por sus bytes). Devuelve su tipo detectado. */
-export function validatePhotos(files: UploadedImage[]): string[] {
-  if (files.length > MAX_ORDER_PHOTOS) throw new BadRequestException(`Puedes subir hasta ${MAX_ORDER_PHOTOS} fotos.`);
-  return files.map((file, index) => {
-    if (file.size > MAX_ORDER_PHOTO_BYTES) throw new BadRequestException(`La foto ${index + 1} pesa más de 5 MB.`);
-    const type = sniffImageType(file.buffer);
-    if (!type || !ORDER_PHOTO_TYPES.includes(type)) throw new BadRequestException(`La foto ${index + 1} debe ser JPEG, PNG o WebP.`);
-    return type;
-  });
+/** Lo esencial de la tarjeta para el aviso del pedido (el resto se ve en el panel). */
+function cardSummary(card: NfcCardContent, photos: number): string[] {
+  return [
+    `Negocio: ${card.nombreNegocio}`,
+    ...(card.nombrePersona ? [`Persona: ${[card.nombrePersona, card.cargo].filter(Boolean).join(', ')}`] : []),
+    `Teléfono de la tarjeta: ${card.telefono}`,
+    ...(card.direccion ? [`Dirección: ${card.direccion}`] : []),
+    ...(photos > 0 ? [`Fotos: ${photos}`] : []),
+  ];
 }
 
 function priceText(unitPriceCents: number | null, quantity: number): string {
@@ -130,6 +133,7 @@ export class DigitalOrdersService {
     private readonly images: ProductImagesService,
     private readonly audit: AuditService,
     private readonly gifts: DigitalGiftsService,
+    private readonly cards: NfcCardsService,
   ) {}
 
   /** Pedido desde el sitio. Con el honeypot lleno se responde igual pero no se guarda nada. No se cobra en línea. */
@@ -143,6 +147,8 @@ export class DigitalOrdersService {
     const audioType = validateAudio(audioFile);
     let order: DigitalOrder;
     let summary: string[];
+    // Tarjetas NFC que dibuja el sitio: espacio del diseño que ocupa cada foto.
+    let photoSlots: string[] = [];
     if (dto.type === 'detail') {
       const template = await this.digital.findPublished(dto.templateSlug!);
       const fields = validatePersonalization(template.fields, dto.personalization, files.length, !!audioFile);
@@ -167,7 +173,10 @@ export class DigitalOrdersService {
         ...(audioFile ? ['Canción: archivo de audio adjunto'] : []),
       ];
     } else {
-      if (files.length > 0 || audioFile) throw new BadRequestException('Las tarjetas NFC no llevan fotos ni canción en el pedido.');
+      const site = isSiteNfcDesign(dto.designSlug!);
+      if (audioFile || (files.length > 0 && !site)) throw new BadRequestException('Las tarjetas NFC no llevan fotos ni canción en el pedido.');
+      const card = isSiteNfcDesign(dto.designSlug!) ? parseCardContent(dto.designSlug, dto.card) : undefined;
+      photoSlots = card ? parsePhotoSlots(dto.designSlug!, dto.photoSlots ?? [], files.length) : [];
       const design = await this.nfc.findForOrder(dto.designSlug!);
       const quantity = dto.quantity!;
       const unitPriceCents = quantity === NFC_QUOTE_ONLY_TIER ? null : await this.nfc.unitPriceFor(quantity);
@@ -183,6 +192,7 @@ export class DigitalOrdersService {
         photos: [],
         audience: dto.audience,
         includes,
+        ...(card ? { card } : {}),
         fulfillment: 'new',
       };
       summary = [
@@ -191,6 +201,7 @@ export class DigitalOrdersService {
         ...(dto.audience ? [`Para: ${NFC_AUDIENCE_LABELS[dto.audience]}`] : []),
         ...(includes.length > 0 ? [`Su página lleva: ${includes.map((i) => NFC_INCLUDE_LABELS[i]).join(', ')}`] : []),
         `Precio: ${priceText(unitPriceCents, quantity)}`,
+        ...(card ? cardSummary(card, files.length) : []),
       ];
     }
 
@@ -205,7 +216,7 @@ export class DigitalOrdersService {
     try {
       for (const [index, file] of files.entries()) {
         const stored = await this.images.store(file.buffer, photoTypes[index]!, `pedido-${order.templateSlug}-${index + 1}`, ORDER_PHOTOS_BUCKET);
-        photos.push({ fileId: stored.fileId, contentType: stored.contentType, size: file.size });
+        photos.push({ fileId: stored.fileId, contentType: stored.contentType, size: file.size, ...(photoSlots[index] ? { slot: photoSlots[index] } : {}) });
       }
       order.photos = photos;
       if (audioFile && audioType) {
@@ -252,13 +263,14 @@ export class DigitalOrdersService {
       ]),
     ]);
     const byStatus = Object.fromEntries(counts.map((c) => [c._id, c.n]));
-    const gifts = await this.gifts.forOrders(items.map((l) => l._id));
+    const ids = items.map((l) => l._id);
+    const [gifts, cards] = await Promise.all([this.gifts.forOrders(ids), this.cards.forOrders(ids)]);
     return {
       page,
       pageSize,
       total,
       counts: { new: byStatus.new ?? 0, in_progress: byStatus.in_progress ?? 0, delivered: byStatus.delivered ?? 0 },
-      items: items.map((l) => this.toAdmin(l, gifts.get(l._id.toString()) ?? null)),
+      items: items.map((l) => this.toAdmin(l, gifts.get(l._id.toString()) ?? null, cards.get(l._id.toString()) ?? null)),
     };
   }
 
@@ -286,8 +298,8 @@ export class DigitalOrdersService {
       before: { fulfillment: lead.digitalOrder?.fulfillment ?? 'new', deliveredUrl: lead.digitalOrder?.deliveredUrl ?? null },
       after: { ...dto },
     });
-    const gifts = await this.gifts.forOrders([lead._id]);
-    return this.toAdmin(updated!, gifts.get(lead._id.toString()) ?? null);
+    const [gifts, cards] = await Promise.all([this.gifts.forOrders([lead._id]), this.cards.forOrders([lead._id])]);
+    return this.toAdmin(updated!, gifts.get(lead._id.toString()) ?? null, cards.get(lead._id.toString()) ?? null);
   }
 
   /** Foto subida por el cliente (solo el panel; nunca pública). */
@@ -312,7 +324,7 @@ export class DigitalOrdersService {
     return lead;
   }
 
-  private toAdmin(l: Doc<Lead>, gift: { slug: string; url: string } | null) {
+  private toAdmin(l: Doc<Lead>, gift: { slug: string; url: string } | null, publishedCard: CardSummary | null) {
     const o = l.digitalOrder!;
     const id = l._id.toString();
     return {
@@ -330,12 +342,15 @@ export class DigitalOrdersService {
         quantity: o.quantity,
         unitPriceCents: o.unitPriceCents,
         fields: (o.fields ?? []).map((f) => ({ key: f.key ?? null, label: f.label, value: f.value })),
-        photos: (o.photos ?? []).map((p) => ({ fileId: p.fileId.toString(), contentType: p.contentType, size: p.size, path: `/admin/digital-orders/${id}/photos/${p.fileId.toString()}` })),
+        photos: (o.photos ?? []).map((p) => ({ fileId: p.fileId.toString(), contentType: p.contentType, size: p.size, slot: p.slot ?? null, path: `/admin/digital-orders/${id}/photos/${p.fileId.toString()}` })),
         audio: o.audio ? { contentType: o.audio.contentType, size: o.audio.size, path: `/admin/digital-orders/${id}/audio` } : null,
         /** Detalle publicado en el sitio (/d/[slug]), si lo hay. */
         gift,
         /** La plantilla la dibuja el sitio: el pedido se entrega publicando su detalle. */
         siteRendered: o.kind === 'digital_gift' && (SITE_RENDERED_TEMPLATES as readonly string[]).includes(o.templateSlug),
+        /** Tarjeta NFC que dibuja el sitio: datos del pedido y, si ya se publicó, su página /t/[slug]. */
+        card: o.card ?? null,
+        publishedCard,
         audience: o.audience ?? null,
         includes: o.includes ?? [],
         fulfillment: o.fulfillment ?? 'new',

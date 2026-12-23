@@ -38,6 +38,7 @@ import {
   type ProductStatus,
   SLUG_PATTERN,
 } from './digital.constants';
+import { NFC_PHOTO_SLOTS } from './nfc-card.content';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const emptyToUndefined = ({ value }: { value: unknown }) => {
@@ -305,6 +306,19 @@ export class CreateDigitalOrderDto {
   @IsIn(NFC_QUANTITY_TIERS)
   quantity?: NfcQuantityTier;
 
+  @ApiPropertyOptional({ description: 'NFC que dibuja el sitio: contenido de la tarjeta y su página (se valida en el servicio).' })
+  @IsOptional()
+  @IsObject()
+  card?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ description: 'NFC que dibuja el sitio: espacio de cada foto, en el mismo orden que los archivos.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(NFC_PHOTO_SLOTS.length)
+  @ArrayUnique()
+  @IsIn(NFC_PHOTO_SLOTS, { each: true })
+  photoSlots?: string[];
+
   @ApiProperty({ example: 'Juan Pérez' })
   @Transform(trim)
   @IsString()
@@ -366,4 +380,41 @@ export class GiftSlugParam {
 export class GiftMediaParam extends GiftSlugParam {
   @Matches(/^[a-f0-9]{24}$/, { message: 'Archivo no encontrado.' })
   fileId!: string;
+}
+
+// ---------------------------------------------------------------- tarjetas NFC publicadas (/t/[slug])
+
+export class CardSlugParam {
+  @Matches(GIFT_SLUG_PATTERN, { message: 'Tarjeta no encontrada.' })
+  slug!: string;
+}
+
+export class CardFileParam extends CardSlugParam {
+  @Matches(/^[a-f0-9]{24}$/, { message: 'Archivo no encontrado.' })
+  fileId!: string;
+}
+
+export class CardVisitDto {
+  @ApiProperty({ enum: ['nfc', 'link'], description: 'nfc = toque de la tarjeta; link = se abrió por enlace.' })
+  @IsIn(['nfc', 'link'])
+  source!: 'nfc' | 'link';
+}
+
+/** Cambios del cliente (multipart: este JSON en `payload`, `photos` y `share`). */
+export class EditCardDto {
+  @IsObject()
+  content!: Record<string, unknown>;
+
+  @ApiProperty({ description: 'Espacios cuya foto actual se conserva.' })
+  @IsArray()
+  @ArrayMaxSize(NFC_PHOTO_SLOTS.length)
+  @IsIn(NFC_PHOTO_SLOTS, { each: true })
+  keep!: string[];
+
+  @ApiProperty({ description: 'Espacio de cada foto nueva, en el mismo orden que los archivos.' })
+  @IsArray()
+  @ArrayMaxSize(NFC_PHOTO_SLOTS.length)
+  @ArrayUnique()
+  @IsIn(NFC_PHOTO_SLOTS, { each: true })
+  photoSlots!: string[];
 }

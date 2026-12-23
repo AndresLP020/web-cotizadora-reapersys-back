@@ -13,10 +13,12 @@ import {
   OccasionsAdminController,
   PublicDigitalController,
   PublicDigitalGiftsController,
+  PublicNfcCardsController,
   PublicNfcController,
   PublicOccasionsController,
 } from './digital.controller';
 import { DigitalService } from './digital.service';
+import { NfcCardsService } from './nfc-cards.service';
 import { NfcService } from './nfc.service';
 import { ProductImagesService } from './product-images.service';
 
@@ -31,6 +33,7 @@ import { ProductImagesService } from './product-images.service';
     PublicDigitalGiftsController,
     PublicOccasionsController,
     PublicNfcController,
+    PublicNfcCardsController,
     DigitalOrdersController,
     DigitalAdminController,
     OccasionsAdminController,
@@ -39,6 +42,6 @@ import { ProductImagesService } from './product-images.service';
     LinkPreviewAdminController,
     DigitalOrdersAdminController,
   ],
-  providers: [ProductImagesService, DigitalService, NfcService, DigitalOrdersService, DigitalGiftsService],
+  providers: [ProductImagesService, DigitalService, NfcService, DigitalOrdersService, DigitalGiftsService, NfcCardsService],
 })
 export class DigitalModule {}
