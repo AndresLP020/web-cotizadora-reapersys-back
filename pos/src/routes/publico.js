@@ -7,6 +7,7 @@ import { borrarArchivos, guardarArchivo, leerArchivo, PRIVADOS, PUBLICOS } from 
 import { buscarProductos, categoriasPublicas, productoDePortada, productoPorId, urlImagen } from '../tienda/catalogo.js';
 import { configPublica, obtenerDocumento, obtenerPublicada } from '../tienda/config.js';
 import { crearPedidoTienda, folioDe, pedidoPorEnlace, seguimientoPublico } from '../tienda/pedidos.js';
+import { contar } from '../tienda/contadores.js';
 import { HttpError, serverError } from '../utils.js';
 
 /**
@@ -69,6 +70,7 @@ const ruta = (fn) => async (req, res) => {
 const lectura = limitePeticiones('tienda-lectura', 1200, MINUTO);
 const escritura = limitePeticiones('tienda-pedido', 15, 10 * MINUTO);
 const subida = limitePeticiones('tienda-archivo', 20, 10 * MINUTO);
+const conteo = limitePeticiones('tienda-conteo', 40, 10 * MINUTO);
 const rastreo = limitePeticiones('tienda-rastreo', 240, MINUTO);
 
 router.get('/stores/:slug', lectura, resolverTienda, cargarConfig, ruta(async (req, res) => {
@@ -89,6 +91,19 @@ router.get('/stores/:slug/products/:id', lectura, resolverTienda, cargarConfig, 
   const p = await productoPorId(req.params.id, req.ver);
   if (!p) throw new HttpError(404, 'Este producto ya no está disponible.');
   res.json(p);
+}));
+
+/** Contador anónimo por día: una visita, o un clic en "Consultar por WhatsApp" de un producto. */
+router.post('/stores/:slug/events', conteo, resolverTienda, cargarConfig, ruta(async (req, res) => {
+  const { tipo, productoId } = req.body || {};
+  if (tipo === 'consulta') {
+    const p = await productoPorId(productoId, req.ver);
+    if (!p) throw new HttpError(400, 'Producto inválido');
+    if (!req.previa) await contar('consulta', p.id);
+  } else if (tipo === 'visita') {
+    if (!req.previa) await contar('visita');
+  } else throw new HttpError(400, 'Evento inválido');
+  res.status(204).end();
 }));
 
 router.post('/stores/:slug/orders', escritura, resolverTienda, cargarConfig, ruta(async (req, res) => {

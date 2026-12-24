@@ -39,7 +39,8 @@ class CrearNegocioDto {
   @IsOptional() @Transform(trim) @Matches(/^[a-z0-9-]{1,40}$/, { message: 'Identificador: minúsculas, números y guiones.' }) slug?: string;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsMongoId() clienteId?: string | null;
   @IsOptional() @IsIn(['pos', 'tienda', 'combinada']) plan?: PosPlan;
-  @IsString() @Length(8, 128, { message: 'La contraseña del modo administrador debe tener entre 8 y 128 caracteres.' }) adminPassword!: string;
+  /** La Tienda virtual no usa el modo administrador del POS. */
+  @ValidateIf((dto: CrearNegocioDto) => dto.plan !== 'tienda') @IsString() @Length(8, 128, { message: 'La contraseña del modo administrador debe tener entre 8 y 128 caracteres.' }) adminPassword?: string;
   @ValidateNested() @Type(() => PropietarioDto) propietario!: PropietarioDto;
 }
 
@@ -48,6 +49,7 @@ class ActualizarNegocioDto {
   @IsOptional() @IsIn(['activo', 'suspendido']) estado?: PosEstado;
   @IsOptional() @IsIn(['pos', 'tienda', 'combinada']) plan?: PosPlan;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsMongoId() clienteId?: string | null;
+  @IsOptional() @Transform(trim) @Matches(/^[a-z0-9-]{3,40}$/, { message: 'Dirección de la tienda: de 3 a 40 letras minúsculas, números o guiones.' }) tiendaSlug?: string;
 }
 
 class AdminPasswordDto {
@@ -86,7 +88,7 @@ export class PosAdminController {
   }
 
   @Post('negocios')
-  @ApiOperation({ summary: 'Crea un negocio con su base de datos, su administrador y la contraseña del modo administrador.' })
+  @ApiOperation({ summary: 'Crea un negocio con su base de datos, su administrador y los accesos de su plan.' })
   crear(@CurrentUser() user: AuthenticatedUser, @Body() dto: CrearNegocioDto) {
     return this.pos.crearNegocio(user, dto);
   }
@@ -98,7 +100,7 @@ export class PosAdminController {
   }
 
   @Patch('negocios/:id')
-  @ApiOperation({ summary: 'Cambia el nombre, el cliente, el plan o el estado (activo / suspendido) del negocio.' })
+  @ApiOperation({ summary: 'Cambia el nombre, el cliente, el plan, la dirección de la tienda o el estado (activo / suspendido) del negocio.' })
   actualizar(@CurrentUser() user: AuthenticatedUser, @Param() { id }: NegocioParam, @Body() dto: ActualizarNegocioDto) {
     return this.pos.actualizarNegocio(user, id, dto);
   }

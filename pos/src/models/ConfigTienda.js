@@ -10,6 +10,8 @@ const schema = new mongoose.Schema(
     borrador: { type: mongoose.Schema.Types.Mixed, default: null },
     publicada: { type: mongoose.Schema.Types.Mixed, default: null },
     publicadaEn: Date,
+    /** Última vez que el negocio publicó su apariencia desde el panel (paso "Elige el estilo de tu tienda"). */
+    aparienciaEn: Date,
   },
   { timestamps: true, minimize: false }
 );

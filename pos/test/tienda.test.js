@@ -13,6 +13,7 @@ process.env.MONGODB_URI ||= 'mongodb://localhost:27018/?replicaSet=rs0&directCon
 process.env.POS_MONGODB_URI = '';
 process.env.POS_PLATAFORMA_DB_NAME = `prueba_plataforma_${marca}`;
 process.env.POS_AUTH_SECRET = 'secreto-de-prueba';
+process.env.PUBLIC_APP_URL = 'https://sitio.prueba/';
 
 const { hostname, port } = new URL(process.env.MONGODB_URI.replace(/^mongodb(\+srv)?:/, 'http:'));
 const hayMongo = await new Promise((ok) => {
@@ -47,12 +48,18 @@ async function pedir(metodo, ruta, { token, cuerpo, tipo } = {}) {
 async function alta(clave, plan) {
   const slug = `prueba-${clave}-${marca}`;
   const n = await pos.plataforma.crearNegocio({
-    nombre: `Negocio ${clave}`, slug, plan, adminPassword: 'admin-prueba',
+    nombre: `Prueba ${clave} ${marca}`, plan, ...(plan === 'tienda' ? {} : { adminPassword: 'admin-prueba' }),
     propietario: { usuario: `${clave}-${marca}`, password: 'clave-prueba', nombre: 'Dueña' },
   });
+  assert.equal(n.slug, slug);
+  if (plan === 'tienda') {
+    const { datos } = await pedir('POST', `/tienda-admin/${slug}/login`, { cuerpo: { usuario: `${clave}-${marca}`, password: 'clave-prueba' } });
+    negocios[clave] = { id: n.id, slug, panel: datos.token, ficha: n };
+    return negocios[clave];
+  }
   const { datos } = await pedir('POST', '/auth/login', { cuerpo: { usuario: `${clave}-${marca}`, password: 'clave-prueba' } });
   const admin = await pedir('POST', '/auth/verify-admin', { token: datos.token, cuerpo: { password: 'admin-prueba' } });
-  negocios[clave] = { id: n.id, slug, vendedor: datos.token, admin: admin.datos.token, sesion: datos };
+  negocios[clave] = { id: n.id, slug, vendedor: datos.token, admin: admin.datos.token, sesion: datos, ficha: n };
   return negocios[clave];
 }
 
@@ -90,6 +97,7 @@ before(async () => {
   await alta('b', 'combinada');
   await alta('solo', undefined);
   await alta('web', 'tienda');
+  await alta('web2', 'tienda');
   for (const k of ['a', 'b']) {
     const r = await pedir('POST', '/tienda/publicar', { token: negocios[k].admin, cuerpo: CONFIG });
     assert.equal(r.estado, 200, JSON.stringify(r.datos));
@@ -143,16 +151,12 @@ test('caja: pedido, cobro, entrega y devolución', opciones, async () => {
   assert.equal(await stock(n, p.id), 4);
 });
 
-test('planes: solo POS no alcanza la tienda; la tienda sola no vende en mostrador', opciones, async () => {
-  const { solo, web } = negocios;
+test('planes: solo POS no alcanza la tienda', opciones, async () => {
+  const { solo } = negocios;
   assert.equal(solo.sesion.usuario.negocio.plan, 'pos');
   assert.equal((await pedir('GET', '/tienda', { token: solo.admin })).estado, 403);
   assert.equal((await pedir('POST', '/tienda/publicar', { token: solo.admin, cuerpo: CONFIG })).estado, 403);
   assert.equal((await pedir('GET', `/public/stores/${solo.slug}`)).estado, 404);
-  assert.equal((await pedir('GET', '/tienda', { token: web.admin })).estado, 200);
-  assert.equal((await pedir('GET', '/tienda', { token: web.vendedor })).estado, 403);
-  assert.equal((await pedir('POST', '/ventas', { token: web.admin, cuerpo: { items: [] } })).estado, 403);
-  assert.equal((await pedir('GET', '/nominas', { token: web.admin })).estado, 403);
   assert.equal((await pedir('GET', '/nominas', { token: solo.admin })).estado, 200);
   // Bajar de plan apaga la tienda pública de inmediato.
   await pos.plataforma.actualizarNegocio(negocios.b.id, { plan: 'pos' });
@@ -171,8 +175,10 @@ test('borrador y publicado; validaciones; dirección única', opciones, async ()
   assert.equal((await pedir('GET', `/public/stores/${a.slug}?preview=${a.admin}`)).estado, 401, 'la sesión no sirve de vista previa');
   await pedir('POST', '/tienda/publicar', { token: a.admin });
   assert.equal((await pedir('GET', `/public/stores/${a.slug}`)).datos.theme, 'oscuro');
-  assert.equal((await pedir('POST', '/tienda/publicar', { token: b.admin, cuerpo: { slug: a.slug } })).estado, 409);
-  await pedir('PUT', '/tienda', { token: b.admin, cuerpo: { slug: b.slug } });
+  // La dirección solo la cambia ReaperSys: lo que mande el negocio se ignora.
+  const conSlug = await pedir('POST', '/tienda/publicar', { token: b.admin, cuerpo: { ...CONFIG, slug: a.slug } });
+  assert.deepEqual([conSlug.estado, conSlug.datos.slug, conSlug.datos.pendientes], [200, b.slug, false]);
+  assert.equal(conSlug.datos.url, `https://sitio.prueba/tienda/${b.slug}`);
   const mala = await pedir('POST', '/tienda/publicar', { token: b.admin, cuerpo: { pago: { clabe: '032180000118359710' } } });
   assert.match(mala.datos.error, /CLABE/);
   assert.equal((await pedir('PUT', '/tienda', { token: b.admin, cuerpo: { accent: 'rojo' } })).estado, 400);
@@ -357,6 +363,183 @@ test('productos: imágenes, campos opcionales y caché al día', opciones, async
   await pedir('PUT', `/productos/${p.id}`, { token: n.admin, cuerpo: { imagenes: [] } });
   assert.equal((await pedir('GET', img)).estado, 404);
   assert.equal((await pedir('PUT', `/productos/${p.id}`, { token: n.vendedor, cuerpo: { destacado: true } })).estado, 403);
+});
+
+test('alta: dirección única, accesos de cada plan y tienda publicada desde el inicio', opciones, async () => {
+  const { a, solo, web } = negocios;
+  const sitio = 'https://sitio.prueba';
+  assert.deepEqual(a.ficha.urls, { tienda: `${sitio}/tienda/${a.slug}`, administracion: null, pos: `${sitio}/pos/login` });
+  assert.deepEqual(solo.ficha.urls, { tienda: null, administracion: null, pos: `${sitio}/pos/login` });
+  assert.deepEqual(web.ficha.urls, { tienda: `${sitio}/tienda/${web.slug}`, administracion: `${sitio}/tienda/${web.slug}/admin`, pos: null });
+  assert.equal(solo.ficha.tiendaSlug, null);
+  const t = await pedir('GET', `/public/stores/${web.slug}`);
+  assert.deepEqual([t.estado, t.datos.mode, t.datos.administracion, t.datos.categorias.length], [200, 'catalogo', 'tienda', 0]);
+  assert.equal((await pedir('GET', `/public/stores/${a.slug}`)).datos.administracion, 'pos');
+
+  // Mismo nombre: identificador y dirección con sufijo.
+  const { plataforma } = pos;
+  const otro = await plataforma.crearNegocio({ nombre: `Prueba web ${marca}`, plan: 'tienda', propietario: { usuario: `rep-${marca}`, password: 'clave-prueba' } });
+  negocios.rep = { id: otro.id, slug: otro.slug };
+  assert.deepEqual([otro.slug, otro.tiendaSlug], [`${web.slug}-2`, `${web.slug}-2`]);
+  await assert.rejects(plataforma.crearNegocio({ nombre: 'Otro', slug: web.slug, plan: 'tienda', propietario: { usuario: `rep2-${marca}`, password: 'clave-prueba' } }), { status: 409 });
+  await assert.rejects(plataforma.crearNegocio({ nombre: 'Sin clave', plan: 'combinada', propietario: { usuario: `rep3-${marca}`, password: 'clave-prueba' } }), /modo administrador/);
+
+  // Solo ReaperSys cambia la dirección.
+  await assert.rejects(plataforma.actualizarNegocio(otro.id, { tiendaSlug: web.slug }), { status: 409 });
+  await assert.rejects(plataforma.actualizarNegocio(otro.id, { tiendaSlug: 'admin' }), { status: 400 });
+  await assert.rejects(plataforma.actualizarNegocio(solo.id, { tiendaSlug: `x-${marca}` }), { status: 400 });
+  assert.equal((await plataforma.actualizarNegocio(otro.id, { tiendaSlug: `nueva-${marca}` })).tiendaSlug, `nueva-${marca}`);
+  assert.equal((await pedir('GET', `/public/stores/nueva-${marca}`)).datos.slug, `nueva-${marca}`);
+  assert.equal((await pedir('GET', `/public/stores/${otro.slug}`)).estado, 404);
+});
+
+test('permisos por plan: cada sesión solo abre su panel', opciones, async () => {
+  const { a, solo, web, web2 } = negocios;
+  const entrar = (n, clave, password = 'clave-prueba') => pedir('POST', `/tienda-admin/${n.slug}/login`, { cuerpo: { usuario: `${clave}-${marca}`, password } });
+  const pos403 = await pedir('POST', '/auth/login', { cuerpo: { usuario: `web-${marca}`, password: 'clave-prueba' } });
+  assert.deepEqual([pos403.estado, pos403.datos.codigo, pos403.datos.administracion, pos403.datos.token], [403, 'usa_tienda', `/tienda/${web.slug}/admin`, undefined]);
+  assert.equal((await pedir('POST', '/auth/login', { cuerpo: { usuario: `web-${marca}`, password: 'otra-clave' } })).datos.codigo, undefined, 'sin la contraseña no se revela el plan');
+  assert.deepEqual([(await entrar(a, 'a')).datos.codigo, (await entrar(solo, 'solo')).datos.codigo], ['usa_pos', 'usa_pos']);
+  assert.equal((await entrar(web, 'web', 'mala-clave')).estado, 401);
+  const ajena = await entrar(web2, 'web');
+  assert.deepEqual([ajena.estado, ajena.datos.token], [401, undefined], 'la cuenta de otra tienda no entra');
+  assert.equal((await pedir('GET', `/tienda-admin/${a.slug}/acceso`)).datos.tipo, 'pos');
+  assert.equal((await pedir('GET', `/tienda-admin/${web.slug}/acceso`)).datos.tipo, 'tienda');
+  assert.equal((await pedir('GET', `/tienda-admin/no-existe-${marca}/acceso`)).estado, 404);
+
+  // El token del panel no abre el POS, ni al revés, ni sirve en otra tienda.
+  for (const r of ['/productos', '/ventas', '/pedidos', '/tienda', '/auth/me', '/clientes', '/config-ticket']) assert.equal((await pedir('GET', r, { token: web.panel })).estado, 401, r);
+  for (const r of ['inicio', 'productos', 'categorias', 'apariencia', 'datos']) {
+    assert.equal((await pedir('GET', `/tienda-admin/${web.slug}/${r}`, { token: web.panel })).estado, 200, r);
+    for (const token of [undefined, a.admin, solo.admin, web2.panel]) assert.equal((await pedir('GET', `/tienda-admin/${web.slug}/${r}`, { token })).estado, 401, r);
+  }
+
+  // Una sesión del POS abierta deja de servir si el negocio pasa a Tienda virtual, y la del panel si pasa a Combinada.
+  await pos.plataforma.actualizarNegocio(solo.id, { plan: 'tienda' });
+  for (const [m, r] of [['GET', '/productos'], ['GET', '/ventas'], ['POST', '/pedidos'], ['GET', '/nominas'], ['GET', '/auth/me'], ['GET', '/tienda']]) {
+    const x = await pedir(m, r, { token: solo.admin, ...(m === 'POST' ? { cuerpo: {} } : {}) });
+    assert.deepEqual([x.estado, x.datos.codigo], [403, 'usa_tienda'], r);
+  }
+  assert.equal((await entrar({ slug: solo.slug }, 'solo')).estado, 200, 'al cambiar de plan estrena su tienda');
+  await pos.plataforma.actualizarNegocio(solo.id, { plan: 'pos' });
+  assert.equal((await pedir('GET', `/public/stores/${solo.slug}`)).estado, 404);
+  await pos.plataforma.actualizarNegocio(web2.id, { plan: 'combinada' });
+  assert.equal((await pedir('GET', `/tienda-admin/${web2.slug}/productos`, { token: web2.panel })).datos.codigo, 'usa_pos');
+  await pos.plataforma.actualizarNegocio(web2.id, { plan: 'tienda' });
+
+  // Un empleado no entra, y cambiar la contraseña cierra la sesión abierta.
+  await pos.plataforma.crearCuenta(web2.id, { usuario: `emp-${marca}`, password: 'clave-prueba', rol: 'empleado' });
+  assert.equal((await entrar(web2, 'emp')).estado, 403);
+  const [cuenta] = await pos.plataforma.listarCuentas(web2.id, { rol: 'propietario' });
+  await pos.plataforma.actualizarCuenta(cuenta.id, { password: 'clave-nueva' });
+  assert.equal((await pedir('GET', `/tienda-admin/${web2.slug}/inicio`, { token: web2.panel })).estado, 401);
+  web2.panel = (await entrar(web2, 'web2', 'clave-nueva')).datos.token;
+  await pos.plataforma.actualizarNegocio(web2.id, { estado: 'suspendido' });
+  assert.equal((await pedir('GET', `/tienda-admin/${web2.slug}/inicio`, { token: web2.panel })).estado, 401);
+  await pos.plataforma.actualizarNegocio(web2.id, { estado: 'activo' });
+});
+
+test('panel de la tienda: productos sin inventario, fotos, etiquetas y precio anterior', opciones, async () => {
+  const { web, web2 } = negocios;
+  const panel = (m, r, cuerpo, n = web, tipo) => pedir(m, `/tienda-admin/${n.slug}/${r}`, { token: n.panel, cuerpo, tipo });
+  const foto = async () => (await panel('POST', 'imagenes', JPEG, web, 'image/jpeg')).datos.id;
+  assert.equal((await panel('POST', 'imagenes', Buffer.from('<svg onload=alert(1)></svg>'), web, 'image/png')).estado, 400, 'el tipo se revisa por contenido');
+  const imagenes = [{ detalle: await foto(), miniatura: await foto() }];
+  const nuevo = await panel('POST', 'productos', {
+    nombre: 'Tenis urbano', precio: 1650, precioAnterior: 1890, etiqueta: 'Oferta', categoria: 'Tenis', imagenes, stock: 99, costo: 5, proveedorId: 1,
+    tallas: ['25', '26'], colores: [{ nombre: 'Negro', hex: '#1F1F1F' }],
+  });
+  assert.equal(nuevo.estado, 201, JSON.stringify(nuevo.datos));
+  const id = nuevo.datos.id;
+  for (const k of ['stock', 'costo', 'proveedorId', 'codigo', 'stockMinimo']) assert.ok(!(k in nuevo.datos), k);
+  const guardado = await mongoose.connection.getClient().db(`pos_${web.slug.replace(/-/g, '_')}`).collection('productos').findOne({ id });
+  assert.deepEqual([guardado.stock, guardado.costo], [0, 0], 'la existencia y el costo enviados se ignoran');
+
+  const publico = async () => (await pedir('GET', `/public/stores/${web.slug}/products/${id}`)).datos;
+  let p = await publico();
+  assert.deepEqual([p.precio, p.precioAnterior, p.etiqueta, p.existencia], [1650, 1890, 'Oferta', null]);
+  assert.deepEqual(p.opciones.map((g) => [g.etiqueta, g.opciones.length]), [['Talla', 2], ['Color', 1]]);
+  assert.equal((await comprar(web, [{ id, cantidad: 1 }])).estado, 403, 'nunca vende en línea');
+
+  assert.match((await panel('PUT', `productos/${id}`, { precioAnterior: 100 })).datos.error, /mayor/);
+  assert.equal((await panel('PUT', `productos/${id}`, { etiqueta: 'Remate' })).estado, 400);
+  assert.equal((await panel('PUT', `productos/${id}`, { colores: [{ nombre: 'X', hex: 'red' }] })).estado, 400);
+  assert.equal((await panel('PUT', `productos/${id}`, { imagenes: Array(7).fill(imagenes[0]) })).estado, 400);
+  assert.equal((await panel('POST', 'productos', { nombre: 'Sin precio' })).estado, 400);
+  await panel('PUT', `productos/${id}`, { precioAnterior: null, tallas: [] });
+  p = await publico();
+  assert.deepEqual([p.precioAnterior, p.opciones.map((g) => g.etiqueta)], [null, ['Color']]);
+  await panel('PUT', `productos/${id}`, { visible: false });
+  assert.equal((await pedir('GET', `/public/stores/${web.slug}/products/${id}`)).estado, 404);
+
+  // Otra tienda no alcanza este producto.
+  assert.equal((await panel('GET', 'productos', undefined, web2)).datos.length, 0);
+  assert.equal((await panel('PUT', `productos/${id}`, { nombre: 'Robado' }, web2)).estado, 404);
+  assert.equal((await panel('DELETE', `productos/${id}`, undefined, web2)).estado, 404);
+
+  const imp = await panel('POST', 'productos/importar', { filas: [{ nombre: 'Bota', precio: '2490', categoria: 'Botas', etiqueta: 'más vendido' }, { nombre: 'Mala', precio: 'abc' }, { nombre: 'TENIS URBANO', precio: 1500, visible: true }] });
+  assert.deepEqual([imp.datos.creados, imp.datos.actualizados, imp.datos.errores.map((e) => e.fila)], [1, 1, [1]]);
+  const lista = (await panel('GET', 'productos')).datos;
+  assert.deepEqual([lista.length, lista.find((x) => x.id === id).imagenes.length], [2, 1], 'actualizar desde el archivo conserva las fotos');
+  assert.equal((await panel('DELETE', `productos/${id}`)).estado, 204);
+  assert.equal((await pedir('GET', `/public/images/${web.id}/${imagenes[0].detalle}`)).estado, 404);
+});
+
+test('panel de la tienda: categorías, apariencia, datos y métricas', opciones, async () => {
+  const { web } = negocios;
+  const panel = (m, r, cuerpo) => pedir(m, `/tienda-admin/${web.slug}/${r}`, { token: web.panel, cuerpo });
+  const tienda = async () => (await pedir('GET', `/public/stores/${web.slug}`)).datos;
+  const alta = async (nombre, categoria) => (await panel('POST', 'productos', { nombre, categoria, precio: 10 })).datos.id;
+  const [z] = [await alta('Z', 'Zuecos'), await alta('A', 'Alpargatas')];
+  await panel('PUT', 'categorias', { orden: ['Zuecos', 'Botas', 'Alpargatas', 'No existe'] });
+  assert.deepEqual((await tienda()).categorias, ['Zuecos', 'Botas', 'Alpargatas']);
+  assert.equal((await panel('POST', 'categorias', { nombre: 'zuecos' })).estado, 409);
+  assert.equal((await panel('DELETE', 'categorias/Zuecos')).estado, 409);
+  assert.equal((await panel('PUT', 'categorias/Zuecos', { nombre: 'Botas' })).estado, 409);
+  await panel('PUT', 'categorias/Zuecos', { nombre: 'Suecos' });
+  assert.deepEqual((await tienda()).categorias, ['Suecos', 'Botas', 'Alpargatas']);
+  await panel('POST', 'categorias', { nombre: 'Vacía' });
+  assert.ok((await panel('GET', 'categorias')).datos.some((c) => c.nombre === 'Vacía' && c.productos === 0));
+  assert.equal((await panel('DELETE', 'categorias/Vac%C3%ADa')).estado, 200);
+
+  const ap = await panel('PUT', 'apariencia', { theme: 'oscuro', mode: 'pos', showStock: true, enabled: false });
+  assert.deepEqual([ap.datos.pendientes, (await tienda()).theme], [true, 'claro']);
+  assert.equal((await panel('POST', 'apariencia/publicar', {})).datos.pendientes, false);
+  const t = await tienda();
+  assert.deepEqual([t.theme, t.mode, t.vende, t.showStock], ['oscuro', 'catalogo', false, false]);
+
+  assert.match((await panel('PUT', 'datos', { contacto: { instagram: '@zapos' } })).datos.error, /WhatsApp/);
+  assert.equal((await panel('PUT', 'datos', { contacto: { whatsapp: '8100000000', instagram: 'javascript:alert(1)' } })).estado, 400);
+  const d = await panel('PUT', 'datos', { slug: 'otra', marca: { nombre: 'Zapos' }, contacto: { whatsapp: '81 0000 0000', instagram: 'https://www.instagram.com/zapos.mx/?hl=es', facebook: 'facebook.com/zapos', correoAvisos: 'x@x.mx' } });
+  assert.equal(d.estado, 200, JSON.stringify(d.datos));
+  const pub = await tienda();
+  assert.deepEqual([pub.slug, pub.marca.nombre, pub.contacto.whatsapp, pub.contacto.instagram, pub.contacto.facebook], [web.slug, 'Zapos', '528100000000', 'zapos.mx', 'zapos']);
+  assert.equal((await panel('GET', 'apariencia')).datos.pendientes, false, 'guardar los datos no deja cambios de apariencia pendientes');
+
+  const evento = (cuerpo, q = '') => pedir('POST', `/public/stores/${web.slug}/events${q}`, { cuerpo });
+  await Promise.all([1, 2, 3].map(() => evento({ tipo: 'visita' })));
+  assert.equal((await evento({ tipo: 'consulta', productoId: z })).estado, 204);
+  assert.equal((await evento({ tipo: 'consulta', productoId: 9999 })).estado, 400);
+  assert.equal((await evento({ tipo: 'otro' })).estado, 400);
+  const vp = (await panel('POST', 'vista-previa')).datos.token;
+  await evento({ tipo: 'visita' }, `?preview=${vp}`);
+  const inicio = (await panel('GET', 'inicio')).datos;
+  assert.deepEqual([inicio.visitas, inicio.consultas, inicio.masConsultados.map((p) => p.id)], [3, 1, [z]]);
+  assert.deepEqual(inicio.pasos, { logo: false, productos: false, estilo: true, whatsapp: true, redes: true });
+  assert.equal(inicio.url, `https://sitio.prueba/tienda/${web.slug}`);
+  const muchas = [];
+  for (let i = 0; i < 42; i++) muchas.push((await fetch(`${base}/public/stores/${web.slug}/events`, { method: 'POST', headers: { 'x-prueba-ip': '10.8.8.8', 'Content-Type': 'application/json' }, body: '{"tipo":"otro"}' })).status);
+  assert.equal(muchas.at(-1), 429);
+});
+
+test('migración: da dirección a las tiendas anteriores sin publicar las que no lo estaban', opciones, async () => {
+  const { a, web } = negocios;
+  const col = mongoose.connection.getClient().db(process.env.POS_PLATAFORMA_DB_NAME).collection('negocios');
+  await col.updateMany({ id: { $in: [a.id, web.id] } }, { $unset: { tiendaSlug: 1 } });
+  await pos.plataforma.migrarTiendas();
+  await pos.plataforma.migrarTiendas();
+  for (const n of [a, web]) assert.equal((await pos.plataforma.obtenerNegocio(n.id)).tiendaSlug, n.slug);
+  assert.equal((await pedir('GET', `/public/stores/${web.slug}`)).estado, 200);
 });
 
 test('límite de pedidos por IP', opciones, async () => {

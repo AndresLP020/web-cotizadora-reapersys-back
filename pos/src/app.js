@@ -10,7 +10,7 @@ import { requireAdmin, requireAuth } from './auth.js';
 import { contextoActual, ejecutarEnNegocio } from './contexto.js';
 import { PERMISOS_PROPIETARIO, normalizarPermisos } from './permisos.js';
 import * as plataforma from './plataforma.js';
-import { buscarCuentaYNegocio, contextoDeNegocio, incluyeCaja, incluyeTienda } from './plataforma.js';
+import { buscarCuentaYNegocio, contextoDeNegocio, incluyeCaja, incluyeTienda, migrarTiendas, usaTienda } from './plataforma.js';
 import productosRouter from './routes/productos.js';
 import ventasRouter from './routes/ventas.js';
 import categoriasRouter from './routes/categorias.js';
@@ -30,6 +30,7 @@ import ticketsRouter from './routes/tickets.js';
 import carrosRouter from './routes/carros.js';
 import configTicketRouter from './routes/configTicket.js';
 import pedidosRouter from './routes/pedidos.js';
+import panelTiendaRouter from './routes/panelTienda.js';
 import publicoRouter, { alCrearPedidoTienda } from './routes/publico.js';
 import tiendaRouter from './routes/tienda.js';
 
@@ -54,6 +55,8 @@ export function crearPosApp() {
   // Rutas públicas: el inicio de sesión y la tienda en línea de cada negocio.
   app.use('/auth', loginRouter);
   app.use('/public', publicoRouter);
+  // Panel de la Tienda virtual: tiene su propia sesión, que no sirve en el POS (ni al revés).
+  app.use('/tienda-admin/:slug', panelTiendaRouter);
 
   // A partir de aquí todo requiere sesión.
   app.use(requireAuth);
@@ -70,6 +73,7 @@ export function crearPosApp() {
       if (negocio.estado !== 'activo') {
         return res.status(401).json({ error: 'El acceso de este negocio está suspendido. Contacta a tu proveedor.' });
       }
+      if (!incluyeCaja(negocio)) return res.status(403).json(usaTienda(negocio));
       req.sesion.principal = cuenta.rol === 'propietario';
       req.sesion.permisos = req.sesion.principal ? PERMISOS_PROPIETARIO : normalizarPermisos(cuenta.permisos);
       const contexto = await contextoDeNegocio(negocio);
@@ -79,9 +83,7 @@ export function crearPosApp() {
     }
   });
 
-  // Cada plan solo alcanza lo que contrató.
   const conTienda = (req, res, next) => (incluyeTienda(contextoActual().negocio) ? next() : res.status(403).json({ error: 'Tu plan no incluye la tienda en línea' }));
-  const conCaja = (req, res, next) => (incluyeCaja(contextoActual().negocio) ? next() : res.status(403).json({ error: 'Tu plan no incluye el punto de venta' }));
 
   app.use('/auth', sesionRouter);
   app.use('/tienda', conTienda, requireAdmin, tiendaRouter);
@@ -95,14 +97,14 @@ export function crearPosApp() {
   app.use('/cuentas-proveedores', cuentasProveedoresRouter);
 
   // Apartados exclusivos del modo administrador.
-  app.use('/deudas', conCaja, requireAdmin, deudasRouter);
+  app.use('/deudas', requireAdmin, deudasRouter);
   app.use('/gastos-admin', requireAdmin, gastosAdminRouter);
-  app.use('/empleados', conCaja, requireAdmin, empleadosRouter);
-  app.use('/nominas', conCaja, requireAdmin, nominasRouter);
-  app.use('/adelantos', conCaja, requireAdmin, adelantosRouter);
+  app.use('/empleados', requireAdmin, empleadosRouter);
+  app.use('/nominas', requireAdmin, nominasRouter);
+  app.use('/adelantos', requireAdmin, adelantosRouter);
   app.use('/devoluciones', requireAdmin, devolucionesRouter);
   app.use('/usuarios', requireAdmin, usuariosRouter);
-  app.use('/lienzo-charro', conCaja, requireAdmin, lienzoCharroRouter);
+  app.use('/lienzo-charro', requireAdmin, lienzoCharroRouter);
   app.use('/config-ticket', configTicketRouter);
   app.use('/tickets', ticketsRouter);
 
@@ -123,6 +125,7 @@ export function crearPosApp() {
 export async function iniciarPos() {
   await conectarMongo();
   console.log('[pos] Conectado a MongoDB:', mongoose.connection.name);
+  await migrarTiendas();
 }
 
 export async function detenerPos() {

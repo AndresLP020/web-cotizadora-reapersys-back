@@ -2,6 +2,7 @@ import { HttpError, numero, redondear2, texto } from '../utils.js';
 
 const ID_ARCHIVO = /^[a-f0-9]{24}$/;
 const MAX_IMAGENES = 8;
+export const ETIQUETAS = ['Nuevo', 'Oferta', 'Más vendido'];
 
 export const unidadDe = (p) => (p.esGranel ? (p.unidadVenta === 'm' ? 'm' : 'kg') : 'pieza');
 export const pasoDe = (p) => (p.esGranel ? (p.pasoVenta > 0 ? p.pasoVenta : 0.5) : 1);
@@ -45,6 +46,15 @@ export function camposTienda(b) {
   if (b.visibleEnTienda !== undefined) set.visibleEnTienda = b.visibleEnTienda !== false;
   for (const k of ['destacado', 'requiereReceta', 'permitirBajoPedido']) if (b[k] !== undefined) set[k] = b[k] === true;
   if (b.descripcion !== undefined) set.descripcion = texto(b.descripcion, 600);
+  if (b.etiqueta !== undefined) {
+    if (b.etiqueta && !ETIQUETAS.includes(b.etiqueta)) throw new HttpError(400, 'La etiqueta debe ser Nuevo, Oferta o Más vendido');
+    set.etiqueta = b.etiqueta || '';
+  }
+  if (b.precioAnterior !== undefined) {
+    const n = b.precioAnterior === null || b.precioAnterior === '' ? 0 : redondear2(numero(b.precioAnterior, NaN));
+    if (!Number.isFinite(n) || n < 0 || n > 10_000_000) throw new HttpError(400, 'El precio anterior no es válido');
+    set.precioAnterior = n || null;
+  }
   if (b.unidadVenta !== undefined) {
     if (!['pieza', 'kg', 'm'].includes(b.unidadVenta)) throw new HttpError(400, 'La unidad de venta debe ser pieza, kg o m');
     set.unidadVenta = b.unidadVenta;

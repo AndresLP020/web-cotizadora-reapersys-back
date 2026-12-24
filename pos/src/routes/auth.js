@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { esHash, firmarToken, hashPassword, limiteIntentos, tokenAdmin, verificarPassword } from '../auth.js';
 import { contextoActual } from '../contexto.js';
 import { PERMISOS_PROPIETARIO, normalizarPermisos } from '../permisos.js';
-import { actualizarHashCuenta, buscarCuentaPorUsuario, buscarNegocio, planDe } from '../plataforma.js';
+import { actualizarHashCuenta, buscarCuentaPorUsuario, buscarNegocio, incluyeCaja, planDe, usaTienda } from '../plataforma.js';
 import { serverError } from '../utils.js';
 
 const limiteLogin = limiteIntentos('login');
@@ -45,6 +45,7 @@ loginRouter.post('/login', async (req, res) => {
     }
     if (!esHash(cuenta.password)) await actualizarHashCuenta(cuenta.id, await hashPassword(pass));
     limiteLogin.exito(req);
+    if (!incluyeCaja(negocio)) return res.status(403).json(usaTienda(negocio));
 
     const propietario = cuenta.rol === 'propietario';
     const sesion = {

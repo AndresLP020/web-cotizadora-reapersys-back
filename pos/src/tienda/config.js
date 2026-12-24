@@ -1,6 +1,6 @@
 import { contextoActual } from '../contexto.js';
 import { ConfigTienda } from '../models/ConfigTienda.js';
-import { validarSlugTienda } from '../plataforma.js';
+import { incluyeCaja } from '../plataforma.js';
 import { HttpError, numero, redondear2, texto } from '../utils.js';
 
 export const MODOS = ['pos', 'catalogo'];
@@ -21,7 +21,7 @@ export function configInicial(negocio) {
     marca: { nombre: negocio.nombre, logo: '', lema: '', ciudad: '' },
     portada: { overline: '', titulo: `Bienvenido a ${negocio.nombre}`, subtitulo: '', productoId: null },
     anuncio: '',
-    contacto: { whatsapp: '', direccion: '', horario: '', correoAvisos: '' },
+    contacto: { whatsapp: '', correo: '', direccion: '', horario: '', instagram: '', facebook: '', correoAvisos: '' },
     entrega: { domicilio: false, costo: 0, gratisDesde: 0, recoger: true },
     pago: { transferencia: false, banco: '', clabe: '', titular: '', efectivo: true },
     seo: { titulo: '', descripcion: '' },
@@ -51,6 +51,19 @@ const importe = (valor, campo) => {
   return redondear2(n);
 };
 
+const CORREO_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Acepta el usuario, "@usuario" o el enlace completo y guarda solo la parte propia del negocio. */
+function red(valor, dominios, patron, nombre) {
+  let v = texto(valor, 200).replace(/^https?:\/\//i, '').replace(/^(www|m|web)\./i, '');
+  const dominio = dominios.find((d) => v.toLowerCase().startsWith(`${d}/`));
+  if (dominio) v = v.slice(dominio.length + 1);
+  v = v.replace(/^@/, '').replace(/\/+$/, '');
+  if (dominio === 'instagram.com') v = v.split(/[/?]/)[0];
+  if (v && !patron.test(v)) throw new HttpError(400, `${nombre}: escribe el usuario o el enlace de tu página`);
+  return v;
+}
+
 /** Limpia lo que manda el panel. El borrador puede estar incompleto; lo obligatorio se exige al publicar. */
 export function normalizarConfig(entrada, base) {
   const e = entrada && typeof entrada === 'object' ? entrada : {};
@@ -62,7 +75,9 @@ export function normalizarConfig(entrada, base) {
   const entrega = seccion('entrega');
   const pago = seccion('pago');
   const seo = seccion('seo');
-  const mode = uno(c.mode, MODOS, 'Modo de venta');
+  // La Tienda virtual es solo un catálogo de exhibición, sin importar lo que se haya guardado antes con otro plan.
+  const soloCatalogo = !incluyeCaja(contextoActual().negocio);
+  const mode = soloCatalogo ? 'catalogo' : uno(c.mode, MODOS, 'Modo de venta');
   const accent = String(c.accent ?? '').toUpperCase();
   if (!/^#[0-9A-F]{6}$/.test(accent)) throw new HttpError(400, 'El color de marca no es válido');
   const productoId = portada.productoId == null || portada.productoId === '' ? null : Number(portada.productoId);
@@ -70,22 +85,25 @@ export function normalizarConfig(entrada, base) {
   const logo = texto(marca.logo, 24);
   if (logo && !ID_ARCHIVO.test(logo)) throw new HttpError(400, 'El logo no es válido');
   return {
-    enabled: c.enabled !== false,
-    slug: texto(c.slug, 60).toLowerCase(),
+    enabled: soloCatalogo || c.enabled !== false,
+    slug: base.slug,
     mode,
     layout: uno(c.layout, DISTRIBUCIONES, 'Distribución'),
     theme: uno(c.theme, TEMAS, 'Estilo'),
     accent,
     showPrices: c.showPrices !== false,
     // Al vender en línea las existencias se muestran siempre.
-    showStock: mode === 'pos' ? true : c.showStock === true,
+    showStock: mode === 'pos' ? true : !soloCatalogo && c.showStock === true,
     marca: { nombre: texto(marca.nombre, 60), logo, lema: texto(marca.lema, 80), ciudad: texto(marca.ciudad, 60) },
     portada: { overline: texto(portada.overline, 60), titulo: texto(portada.titulo, 90), subtitulo: texto(portada.subtitulo, 200), productoId },
     anuncio: texto(c.anuncio, 90),
     contacto: {
       whatsapp: normalizarTelefono(contacto.whatsapp).slice(0, 20),
+      correo: texto(contacto.correo, 120).toLowerCase(),
       direccion: texto(contacto.direccion, 160),
       horario: texto(contacto.horario, 120),
+      instagram: red(contacto.instagram, ['instagram.com'], /^[A-Za-z0-9._]{1,30}$/, 'Instagram'),
+      facebook: red(contacto.facebook, ['facebook.com', 'fb.com'], /^[A-Za-z0-9][A-Za-z0-9._/?=&-]{0,119}$/, 'Facebook'),
       correoAvisos: texto(contacto.correoAvisos, 120).toLowerCase(),
     },
     entrega: {
@@ -111,15 +129,11 @@ export const vendeEnLinea = (c) => c.mode === 'pos' && c.showPrices;
 /** Lo que falta para publicar. Lista vacía = listo. */
 export function problemasParaPublicar(c) {
   const p = [];
-  try {
-    validarSlugTienda(c.slug);
-  } catch (err) {
-    p.push(err.message);
-  }
   if (c.marca.nombre.length < 2) p.push('Escribe el nombre visible de la tienda.');
   if (c.contacto.whatsapp && !/^\d{11,15}$/.test(c.contacto.whatsapp)) p.push('El WhatsApp debe tener 10 dígitos, o el número completo con lada internacional.');
   if (!c.contacto.whatsapp && !vendeEnLinea(c)) p.push('El WhatsApp es obligatorio: ahí llegan las consultas de tus clientes.');
-  if (c.contacto.correoAvisos && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.contacto.correoAvisos)) p.push('El correo para avisos no es válido.');
+  if (c.contacto.correo && !CORREO_RE.test(c.contacto.correo)) p.push('El correo de contacto no es válido.');
+  if (c.contacto.correoAvisos && !CORREO_RE.test(c.contacto.correoAvisos)) p.push('El correo para avisos no es válido.');
   if (vendeEnLinea(c)) {
     if (!c.entrega.domicilio && !c.entrega.recoger) p.push('Activa al menos una forma de entrega.');
     if (!c.pago.transferencia && !c.pago.efectivo) p.push('Activa al menos una forma de pago.');
@@ -134,7 +148,14 @@ export function problemasParaPublicar(c) {
 export async function obtenerDocumento() {
   const doc = await ConfigTienda.findOneAndUpdate({ clave: 'tienda' }, { $setOnInsert: { clave: 'tienda' } }, { upsert: true, returnDocument: 'after' }).lean();
   const base = configInicial(contextoActual().negocio);
-  return { ...doc, borrador: normalizarConfig(doc.borrador, base) };
+  return { ...doc, borrador: normalizarConfig(doc.borrador, base), publicada: doc.publicada ? normalizarConfig(doc.publicada, base) : null };
+}
+
+/** Publica la configuración inicial si la tienda nunca se ha publicado. El WhatsApp se pide después, en su panel. */
+export async function publicarInicial() {
+  const { borrador, publicada } = await obtenerDocumento();
+  if (publicada) return;
+  await ConfigTienda.updateOne({ clave: 'tienda', publicada: null }, { $set: { borrador, publicada: borrador, publicadaEn: new Date() } });
 }
 
 export async function obtenerPublicada() {
@@ -148,6 +169,8 @@ export function configPublica(c) {
   const { correoAvisos: _correo, ...contacto } = c.contacto;
   return {
     slug: c.slug,
+    // A dónde lleva el botón "Administración": el panel propio de la tienda o el inicio de sesión del POS.
+    administracion: incluyeCaja(contextoActual().negocio) ? 'pos' : 'tienda',
     mode: c.mode,
     vende,
     layout: c.layout,

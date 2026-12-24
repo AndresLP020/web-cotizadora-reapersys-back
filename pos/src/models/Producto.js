@@ -23,6 +23,9 @@ const schema = new mongoose.Schema({
   visibleEnTienda: { type: Boolean, default: true },
   destacado: { type: Boolean, default: false },
   descripcion: String,
+  etiqueta: { type: String, enum: ['', 'Nuevo', 'Oferta', 'Más vendido'] },
+  /** Se muestra tachado junto al precio. */
+  precioAnterior: Number,
   imagenes: { type: [imagenSchema], default: undefined },
   /** Solo distingue kg de m en los productos a granel; el resto se vende por pieza. */
   unidadVenta: { type: String, enum: ['pieza', 'kg', 'm'] },

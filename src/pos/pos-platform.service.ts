@@ -20,7 +20,7 @@ export type PosPermisos = {
 
 export type PosRol = 'propietario' | 'empleado';
 export type PosEstado = 'activo' | 'suspendido';
-/** 'pos' = solo punto de venta, sin acceso a la tienda en línea. */
+/** 'pos' = solo punto de venta; 'tienda' = catálogo con su propio panel, sin POS; 'combinada' = ambos. */
 export type PosPlan = 'pos' | 'tienda' | 'combinada';
 
 export interface PosNegocio {
@@ -31,8 +31,10 @@ export interface PosNegocio {
   clienteId: string | null;
   estado: PosEstado;
   plan: PosPlan;
-  /** Dirección pública de la tienda (/tienda/<slug>), si ya se publicó. */
+  /** Dirección pública de la tienda (/tienda/<slug>); null si nunca ha tenido un plan con tienda. */
   tiendaSlug: string | null;
+  /** Accesos completos según el plan (PUBLIC_APP_URL); null los que el plan no incluye. */
+  urls: { tienda: string | null; administracion: string | null; pos: string | null };
   baseDatos: string;
   tieneAdminPassword: boolean;
   cuentas: number;
@@ -59,7 +61,8 @@ export interface CrearNegocioInput {
   slug?: string;
   clienteId?: string | null;
   plan?: PosPlan;
-  adminPassword: string;
+  /** Obligatoria en los planes con punto de venta. */
+  adminPassword?: string;
   propietario: { nombre?: string; usuario: string; password: string; telefono?: string };
 }
 
@@ -68,6 +71,7 @@ export interface CambiosNegocio {
   estado?: PosEstado;
   plan?: PosPlan;
   clienteId?: string | null;
+  tiendaSlug?: string;
 }
 
 export interface CuentaInput {
@@ -144,7 +148,7 @@ export class PosPlatformService {
   async actualizarNegocio(actor: AuthenticatedUser, id: number, cambios: CambiosNegocio) {
     const before = await this.run((p) => p.obtenerNegocio(id));
     const negocio = await this.run((p) => p.actualizarNegocio(id, cambios));
-    await this.record(actor, 'pos_business.updated', negocio, cambios, { nombre: before.nombre, estado: before.estado, plan: before.plan, clienteId: before.clienteId });
+    await this.record(actor, 'pos_business.updated', negocio, cambios, { nombre: before.nombre, estado: before.estado, plan: before.plan, clienteId: before.clienteId, tiendaSlug: before.tiendaSlug });
     return negocio;
   }
 

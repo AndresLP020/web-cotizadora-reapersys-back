@@ -1,20 +1,26 @@
 import { contextoActual } from '../contexto.js';
+import { Categoria } from '../models/Categoria.js';
 import { Producto } from '../models/Producto.js';
 import { conCache } from './cache.js';
 import { pasoDe, unidadDe } from './productos.js';
 
 const sinAcentos = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-/** Productos que se pueden mostrar, en el orden de "Destacados". */
-function cargarProductos() {
+/** Productos que se pueden mostrar, en el orden de "Destacados", y el lugar de cada categoría. */
+function cargarCatalogo() {
   return conCache(async () => {
+    const categorias = await Categoria.find({ orden: { $ne: null } }).lean();
     const lista = await Producto.find({ visibleEnTienda: { $ne: false }, estado: { $ne: 'Inactivo' } })
-      .select('-_id id nombre codigo categoria precio stock esGranel destacado descripcion imagenes unidadVenta pasoVenta opciones requiereReceta permitirBajoPedido')
+      .select('-_id id nombre codigo categoria precio stock esGranel destacado descripcion etiqueta precioAnterior imagenes unidadVenta pasoVenta opciones requiereReceta permitirBajoPedido')
       .sort({ destacado: -1, id: 1 })
       .lean();
-    return lista.map((p) => ({ ...p, categoria: p.categoria || 'General', busqueda: sinAcentos(`${p.nombre} ${p.categoria} ${p.descripcion ?? ''} ${p.codigo ?? ''}`) }));
+    return {
+      orden: new Map(categorias.map((c) => [c.nombre, c.orden])),
+      productos: lista.map((p) => ({ ...p, categoria: p.categoria || 'General', busqueda: sinAcentos(`${p.nombre} ${p.categoria} ${p.descripcion ?? ''} ${p.codigo ?? ''}`) })),
+    };
   });
 }
+const cargarProductos = async () => (await cargarCatalogo()).productos;
 
 export const urlImagen = (id) => `/public/images/${contextoActual().negocio.id}/${id}`;
 const existenciaDe = (p) => Math.max(0, Number(p.stock) || 0);
@@ -34,6 +40,9 @@ export function productoPublico(p, { precios, existencias }) {
     categoria: p.categoria,
     descripcion: p.descripcion || '',
     precio: precios ? p.precio ?? 0 : null,
+    // Solo cuenta como oferta si de verdad bajó.
+    precioAnterior: precios && p.precioAnterior > (p.precio ?? 0) ? p.precioAnterior : null,
+    etiqueta: p.etiqueta || '',
     precioVariable: precios && opciones.some((g) => g.opciones.some((o) => o.precioExtra > 0)),
     unidad: unidadDe(p),
     paso: pasoDe(p),
@@ -47,9 +56,11 @@ export function productoPublico(p, { precios, existencias }) {
 }
 
 export async function categoriasPublicas() {
+  const { productos, orden } = await cargarCatalogo();
+  const lugar = (c) => orden.get(c.nombre) ?? Infinity;
   const conteo = new Map();
-  for (const p of await cargarProductos()) conteo.set(p.categoria, (conteo.get(p.categoria) || 0) + 1);
-  return [...conteo].map(([nombre, productos]) => ({ nombre, productos })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  for (const p of productos) conteo.set(p.categoria, (conteo.get(p.categoria) || 0) + 1);
+  return [...conteo].map(([nombre, total]) => ({ nombre, productos: total })).sort((a, b) => (lugar(a) === lugar(b) ? a.nombre.localeCompare(b.nombre, 'es') : lugar(a) - lugar(b)));
 }
 
 export async function buscarProductos(consulta, ver) {
