@@ -121,7 +121,7 @@ router.post('/', requirePermiso('hacerVentas'), async (req, res) => {
  * Acepta pago parcial con cliente, igual que una venta a crédito. En los pedidos de la tienda en línea
  * es el único punto donde nace la venta: al recibir el efectivo o al validar la transferencia.
  */
-async function cobrarPedido(id, { pagado, clienteId } = {}, yo) {
+async function cobrarPedido(id, { pagado, clienteId } = {}, yo, { transferencia = false } = {}) {
   const actual = await Pedido.findOne({ id }).lean();
   if (!actual) throw new HttpError(404, 'Pedido no encontrado');
   if (actual.estado !== 'por_pagar') {
@@ -151,7 +151,7 @@ async function cobrarPedido(id, { pagado, clienteId } = {}, yo) {
     set['tienda.estado'] = 'confirmado';
     cambios.$push = { 'tienda.historial': { estado: 'confirmado', fecha: ahora, usuario: yo.nombre } };
   }
-  if (actual.tienda?.comprobante) set['tienda.comprobante.estado'] = 'validado';
+  if (transferencia) set['tienda.comprobante.estado'] = 'validado';
   const tomado = await Pedido.findOneAndUpdate(
     { id, estado: 'por_pagar', ...(enLinea ? { 'tienda.estado': actual.tienda.estado } : {}) },
     cambios,
@@ -174,7 +174,7 @@ async function cobrarPedido(id, { pagado, clienteId } = {}, yo) {
       usuario: actual.usuario,
       usuarioNombre: actual.usuarioNombre,
       pedidoId: id,
-      ...(enLinea ? { origen: 'tienda', metodoPago: actual.tienda.metodoPago, envio: actual.tienda.envio } : {}),
+      ...(enLinea ? { origen: 'tienda', metodoPago: transferencia ? 'transferencia' : 'efectivo', envio: actual.tienda.envio } : {}),
     });
     recalcularEstado(venta);
     await venta.save();
@@ -216,7 +216,7 @@ router.post('/:id/tienda/validar', requirePermiso('cobrarEnCaja'), async (req, r
     const p = await pedidoTienda(req.params.id);
     if (p.tienda.metodoPago !== 'transferencia') throw new HttpError(400, 'Este pedido se paga en efectivo: cóbralo al entregarlo');
     if (!p.tienda.comprobante) throw new HttpError(400, 'El cliente todavía no sube su comprobante');
-    res.json((await cobrarPedido(p.id, {}, quien(req))).pedido);
+    res.json((await cobrarPedido(p.id, {}, quien(req), { transferencia: true })).pedido);
   } catch (err) {
     serverError(res, err);
   }
