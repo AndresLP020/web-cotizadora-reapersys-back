@@ -24,6 +24,14 @@ const USUARIO_RE = /^[a-z0-9][a-z0-9._@+-]{2,99}$/;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 export const ESTADOS = ['activo', 'suspendido'];
 export const ROLES = ['propietario', 'empleado'];
+/**
+ * Plan contratado: 'pos' (solo punto de venta, sin acceso a la tienda), 'tienda' (tienda en línea, sin caja)
+ * o 'combinada' (ambos, con el mismo catálogo e inventario). Los negocios anteriores a los planes son 'pos'.
+ */
+export const PLANES = ['pos', 'tienda', 'combinada'];
+export const planDe = (negocio) => (PLANES.includes(negocio?.plan) ? negocio.plan : 'pos');
+export const incluyeTienda = (negocio) => planDe(negocio) !== 'pos';
+export const incluyeCaja = (negocio) => planDe(negocio) !== 'tienda';
 
 // ---------------------------------------------------------------------------
 // Modelos de la base de control
@@ -49,6 +57,9 @@ const negocioSchema = new mongoose.Schema(
     clienteId: { type: String, default: null },
     dbName: { type: String, required: true, unique: true },
     estado: { type: String, enum: ESTADOS, default: 'activo' },
+    plan: { type: String, enum: PLANES, default: 'pos' },
+    /** Dirección pública de la tienda (/tienda/<slug>); se asigna al publicarla. Sin valor mientras no se publica. */
+    tiendaSlug: { type: String, unique: true, sparse: true },
     /** Contraseña del "Modo administrador" (hash scrypt). */
     adminPassword: { type: String, default: '' },
   },
@@ -138,6 +149,8 @@ function vistaNegocio(n, totales) {
     nombre: n.nombre,
     clienteId: n.clienteId || null,
     estado: n.estado,
+    plan: planDe(n),
+    tiendaSlug: n.tiendaSlug || null,
     baseDatos: n.dbName,
     tieneAdminPassword: Boolean(n.adminPassword),
     cuentas: totales?.cuentas ?? 0,
@@ -203,6 +216,35 @@ export async function buscarNegocio(id) {
   return modelos().Negocio.findOne({ id: Number(id) }).lean();
 }
 
+/** Negocio dueño de una tienda publicada. */
+export async function buscarNegocioPorTienda(slug) {
+  const s = String(slug ?? '').toLowerCase();
+  return SLUG_RE.test(s) ? modelos().Negocio.findOne({ tiendaSlug: s }).lean() : null;
+}
+
+export function validarSlugTienda(valor) {
+  const s = String(valor ?? '').trim().toLowerCase();
+  if (s.length < 3 || !SLUG_RE.test(s)) {
+    throw new HttpError(400, 'La dirección de la tienda debe tener de 3 a 40 letras minúsculas, números o guiones (sin guion al inicio o al final).');
+  }
+  if (s === 'vista-previa') throw new HttpError(400, 'Esa dirección está reservada. Elige otra.');
+  return s;
+}
+
+export async function slugTiendaLibre(slug, negocioId) {
+  return !(await modelos().Negocio.exists({ tiendaSlug: slug, id: { $ne: Number(negocioId) } }));
+}
+
+/** Reserva la dirección pública. El índice único decide si dos negocios publican la misma a la vez. */
+export async function asignarSlugTienda(negocioId, slug) {
+  try {
+    await modelos().Negocio.updateOne({ id: Number(negocioId) }, { $set: { tiendaSlug: slug } });
+  } catch (err) {
+    if (err.code === 11000) throw new HttpError(409, 'Esa dirección ya la usa otra tienda. Elige otra.');
+    throw err;
+  }
+}
+
 /** Guarda el hash nuevo de una cuenta (cuando se migra una contraseña antigua). */
 export async function actualizarHashCuenta(cuentaId, hash) {
   await modelos().Cuenta.updateOne({ id: cuentaId }, { $set: { password: hash } });
@@ -238,7 +280,7 @@ async function asegurarUsuarioLibre(usuario, excepto = null) {
 
 /**
  * Crea un negocio con su base de datos, su administrador (propietario) y la contraseña del modo administrador.
- * datos: { nombre, slug?, clienteId?, adminPassword, propietario: { nombre, usuario, password, telefono? } }
+ * datos: { nombre, slug?, clienteId?, plan?, adminPassword, propietario: { nombre, usuario, password, telefono? } }
  */
 export async function crearNegocio(datos) {
   const { Negocio, Cuenta } = modelos();
@@ -249,6 +291,7 @@ export async function crearNegocio(datos) {
   const dbName = `pos_${slug.replace(/-/g, '_')}`;
   if (dbName === DB_PLATAFORMA || (await Negocio.exists({ dbName }))) throw new HttpError(409, 'Ya existe un negocio con ese identificador.');
 
+  if (datos?.plan != null && !PLANES.includes(datos.plan)) throw new HttpError(400, 'Plan inválido.');
   const adminPassword = validarPassword(datos?.adminPassword, 'La contraseña del modo administrador');
   const p = datos?.propietario || {};
   const usuario = normalizarUsuario(p.usuario);
@@ -261,6 +304,7 @@ export async function crearNegocio(datos) {
     nombre,
     clienteId: datos?.clienteId ? String(datos.clienteId) : null,
     dbName,
+    plan: datos?.plan ?? 'pos',
     adminPassword: await hashPassword(adminPassword),
   });
   try {
@@ -282,7 +326,7 @@ export async function crearNegocio(datos) {
   return obtenerNegocio(negocio.id);
 }
 
-/** cambios: { nombre?, estado?, clienteId? } */
+/** cambios: { nombre?, estado?, plan?, clienteId? } */
 export async function actualizarNegocio(id, cambios) {
   const { Negocio } = modelos();
   const n = await Negocio.findOne({ id: Number(id) });
@@ -291,6 +335,10 @@ export async function actualizarNegocio(id, cambios) {
   if (cambios?.estado != null) {
     if (!ESTADOS.includes(cambios.estado)) throw new HttpError(400, 'Estado inválido.');
     n.estado = cambios.estado;
+  }
+  if (cambios?.plan != null) {
+    if (!PLANES.includes(cambios.plan)) throw new HttpError(400, 'Plan inválido.');
+    n.plan = cambios.plan;
   }
   if (cambios?.clienteId !== undefined) n.clienteId = cambios.clienteId ? String(cambios.clienteId) : null;
   await n.save();

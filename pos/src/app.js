@@ -7,10 +7,10 @@ import mongoose from './mongoose.js';
 
 import { conectarMongo } from './db.js';
 import { requireAdmin, requireAuth } from './auth.js';
-import { ejecutarEnNegocio } from './contexto.js';
+import { contextoActual, ejecutarEnNegocio } from './contexto.js';
 import { PERMISOS_PROPIETARIO, normalizarPermisos } from './permisos.js';
 import * as plataforma from './plataforma.js';
-import { buscarCuentaYNegocio, contextoDeNegocio } from './plataforma.js';
+import { buscarCuentaYNegocio, contextoDeNegocio, incluyeCaja, incluyeTienda } from './plataforma.js';
 import productosRouter from './routes/productos.js';
 import ventasRouter from './routes/ventas.js';
 import categoriasRouter from './routes/categorias.js';
@@ -30,6 +30,8 @@ import ticketsRouter from './routes/tickets.js';
 import carrosRouter from './routes/carros.js';
 import configTicketRouter from './routes/configTicket.js';
 import pedidosRouter from './routes/pedidos.js';
+import publicoRouter, { alCrearPedidoTienda } from './routes/publico.js';
+import tiendaRouter from './routes/tienda.js';
 
 /**
  * Crea la aplicación Express del POS. CORS, helmet y `trust proxy` los aplica la API principal
@@ -49,8 +51,9 @@ export function crearPosApp() {
 
   app.get('/health', (_, res) => res.json({ ok: true, message: 'POS API' }));
 
-  // Rutas públicas: solo el inicio de sesión.
+  // Rutas públicas: el inicio de sesión y la tienda en línea de cada negocio.
   app.use('/auth', loginRouter);
+  app.use('/public', publicoRouter);
 
   // A partir de aquí todo requiere sesión.
   app.use(requireAuth);
@@ -76,7 +79,12 @@ export function crearPosApp() {
     }
   });
 
+  // Cada plan solo alcanza lo que contrató.
+  const conTienda = (req, res, next) => (incluyeTienda(contextoActual().negocio) ? next() : res.status(403).json({ error: 'Tu plan no incluye la tienda en línea' }));
+  const conCaja = (req, res, next) => (incluyeCaja(contextoActual().negocio) ? next() : res.status(403).json({ error: 'Tu plan no incluye el punto de venta' }));
+
   app.use('/auth', sesionRouter);
+  app.use('/tienda', conTienda, requireAdmin, tiendaRouter);
   app.use('/productos', productosRouter);
   app.use('/ventas', ventasRouter);
   app.use('/pedidos', pedidosRouter);
@@ -87,14 +95,14 @@ export function crearPosApp() {
   app.use('/cuentas-proveedores', cuentasProveedoresRouter);
 
   // Apartados exclusivos del modo administrador.
-  app.use('/deudas', requireAdmin, deudasRouter);
+  app.use('/deudas', conCaja, requireAdmin, deudasRouter);
   app.use('/gastos-admin', requireAdmin, gastosAdminRouter);
-  app.use('/empleados', requireAdmin, empleadosRouter);
-  app.use('/nominas', requireAdmin, nominasRouter);
-  app.use('/adelantos', requireAdmin, adelantosRouter);
+  app.use('/empleados', conCaja, requireAdmin, empleadosRouter);
+  app.use('/nominas', conCaja, requireAdmin, nominasRouter);
+  app.use('/adelantos', conCaja, requireAdmin, adelantosRouter);
   app.use('/devoluciones', requireAdmin, devolucionesRouter);
   app.use('/usuarios', requireAdmin, usuariosRouter);
-  app.use('/lienzo-charro', requireAdmin, lienzoCharroRouter);
+  app.use('/lienzo-charro', conCaja, requireAdmin, lienzoCharroRouter);
   app.use('/config-ticket', configTicketRouter);
   app.use('/tickets', ticketsRouter);
 
@@ -122,4 +130,4 @@ export async function detenerPos() {
 }
 
 /** Administración de negocios y cuentas, usada por el panel de la cotizadora (NestJS). */
-export { plataforma };
+export { alCrearPedidoTienda, plataforma };

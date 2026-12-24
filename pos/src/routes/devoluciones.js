@@ -3,7 +3,9 @@ import { getNextId } from '../db.js';
 import { Devolucion } from '../models/Devolucion.js';
 import { Producto } from '../models/Producto.js';
 import { Venta } from '../models/Venta.js';
-import { aplicarStock, netoCobrado, recalcularEstado } from './ventas.js';
+import { aplicarStock } from '../stock.js';
+import { totalDe } from '../tienda/pedidos.js';
+import { netoCobrado, recalcularEstado } from './ventas.js';
 import { HttpError, numero, redondear2, serverError, texto } from '../utils.js';
 
 const router = Router();
@@ -138,7 +140,9 @@ router.post('/', async (req, res) => {
           }
         }
         venta.items = items.filter((v) => v.cantidad > 0);
-        venta.total = redondear2(venta.items.reduce((s, v) => s + v.precio * v.cantidad, 0));
+        // El envío se conserva mientras quede algo en el ticket.
+        if (venta.items.length === 0 && venta.envio) venta.envio = 0;
+        venta.total = totalDe(venta.items, venta.envio);
         reembolso = Math.max(0, redondear2(netoCobrado(venta) - venta.total));
         if (reembolso > 0) venta.reembolsos.push({ fecha: fechaIso, monto: reembolso, motivo: 'Devolución' });
         if (venta.items.length === 0) {

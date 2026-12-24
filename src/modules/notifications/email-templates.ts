@@ -309,3 +309,23 @@ ${button(d.adminLink, 'Revisar comentarios')}`;
     text: [subject, `Empresa: ${d.company ?? '—'}`, '', d.message, '', d.adminLink].join('\n'),
   };
 }
+
+/** Aviso a un negocio de un pedido en su tienda. Sin datos del cliente: se consultan en el panel. */
+export function storeNewOrderEmail(d: { tradeName: string; store: string; folio: string; totalCents: number; items: number; delivery: string; payment: string; link: string }): RenderedEmail {
+  const subject = `Pedido nuevo ${d.folio} en ${d.store}`;
+  const rows: [string, string][] = [
+    ['Folio', d.folio],
+    ['Total', formatMXN(d.totalCents)],
+    ['Productos', String(d.items)],
+    ['Entrega', d.delivery === 'domicilio' ? 'A domicilio' : 'Recoger en tienda'],
+    ['Pago', d.payment === 'transferencia' ? 'Transferencia' : 'Efectivo'],
+  ];
+  const body = `<p>Llegó un pedido a tu tienda en línea.</p>
+${rowsTable(rows)}
+${button(d.link, 'Ver el pedido')}`;
+  return {
+    subject,
+    html: layout(d.tradeName, subject, body, 'Recibes este aviso porque registraste este correo en tu tienda en línea.'),
+    text: [subject, ...rows.map(([k, v]) => `${k}: ${v}`), '', d.link].join('\n'),
+  };
+}

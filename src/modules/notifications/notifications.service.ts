@@ -22,6 +22,7 @@ import {
   adminNewLeadEmail,
   adminNewQuoteEmail,
   adminNewTestimonialEmail,
+  storeNewOrderEmail,
   type DigestRow,
   monthlyLabel,
   paymentReminderEmail,
@@ -43,6 +44,7 @@ import {
   type DeliveryKind,
   type DeliveryStatus,
   NotificationDelivery,
+  type StoreOrderNotice,
 } from './schemas/notification-delivery.schema';
 
 type Doc<T> = T & { _id: Types.ObjectId };
@@ -67,6 +69,7 @@ export interface EnqueueInput {
   /** Vencimiento al que se refiere un recordatorio de pago. */
   dueDate?: Date;
   testimonial?: Types.ObjectId;
+  storeOrder?: StoreOrderNotice;
 }
 
 /** Días hacia adelante que cubre el resumen diario de cobranza. */
@@ -184,6 +187,11 @@ export class NotificationsService {
     const adminEmail = this.config.get('EMAIL_ADMIN_NOTIFY');
     if (!adminEmail) return;
     await this.enqueue({ channel: 'email', kind: 'admin_new_testimonial', recipient: adminEmail, testimonial: testimonialId, idempotencyKey: `auto:testimonial:${testimonialId.toString()}`, requestedBy: 'system' });
+  }
+
+  /** Pedido nuevo en la tienda en línea de un negocio: se avisa al correo que el negocio configuró. */
+  async scheduleForStoreOrder(recipient: string, slug: string, storeOrder: StoreOrderNotice): Promise<void> {
+    await this.enqueue({ channel: 'email', kind: 'store_new_order', recipient, storeOrder, idempotencyKey: `auto:store-order:${slug}:${storeOrder.folio}`, requestedBy: 'system' });
   }
 
   async listForContract(contractId: Types.ObjectId) {
@@ -341,6 +349,12 @@ export class NotificationsService {
       const testimonial = await this.testimonials.findById(delivery.testimonial).lean<Doc<Testimonial>>();
       if (!testimonial) throw new DeliverySkipped('El comentario ya no existe.');
       const mail = adminNewTestimonialEmail({ tradeName, name: testimonial.name, company: testimonial.company, rating: testimonial.rating, message: testimonial.message, adminLink: `${appUrl}/admin/testimonios` });
+      return this.email.send({ to: delivery.recipient, ...mail, idempotencyKey: delivery.idempotencyKey });
+    }
+
+    if (delivery.kind === 'store_new_order') {
+      if (!delivery.storeOrder) throw new DeliverySkipped('El aviso no tiene los datos del pedido.');
+      const mail = storeNewOrderEmail({ tradeName, ...delivery.storeOrder, link: `${appUrl}/pos/pedidos` });
       return this.email.send({ to: delivery.recipient, ...mail, idempotencyKey: delivery.idempotencyKey });
     }
 

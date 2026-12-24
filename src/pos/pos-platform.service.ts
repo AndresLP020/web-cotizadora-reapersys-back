@@ -20,6 +20,8 @@ export type PosPermisos = {
 
 export type PosRol = 'propietario' | 'empleado';
 export type PosEstado = 'activo' | 'suspendido';
+/** 'pos' = solo punto de venta, sin acceso a la tienda en línea. */
+export type PosPlan = 'pos' | 'tienda' | 'combinada';
 
 export interface PosNegocio {
   id: number;
@@ -28,6 +30,9 @@ export interface PosNegocio {
   nombre: string;
   clienteId: string | null;
   estado: PosEstado;
+  plan: PosPlan;
+  /** Dirección pública de la tienda (/tienda/<slug>), si ya se publicó. */
+  tiendaSlug: string | null;
   baseDatos: string;
   tieneAdminPassword: boolean;
   cuentas: number;
@@ -53,8 +58,16 @@ export interface CrearNegocioInput {
   nombre: string;
   slug?: string;
   clienteId?: string | null;
+  plan?: PosPlan;
   adminPassword: string;
   propietario: { nombre?: string; usuario: string; password: string; telefono?: string };
+}
+
+export interface CambiosNegocio {
+  nombre?: string;
+  estado?: PosEstado;
+  plan?: PosPlan;
+  clienteId?: string | null;
 }
 
 export interface CuentaInput {
@@ -72,7 +85,7 @@ export interface PosPlataforma {
   listarNegocios(): Promise<PosNegocio[]>;
   obtenerNegocio(id: number): Promise<PosNegocio>;
   crearNegocio(datos: CrearNegocioInput): Promise<PosNegocio>;
-  actualizarNegocio(id: number, cambios: { nombre?: string; estado?: PosEstado; clienteId?: string | null }): Promise<PosNegocio>;
+  actualizarNegocio(id: number, cambios: CambiosNegocio): Promise<PosNegocio>;
   cambiarPasswordAdmin(id: number, password: string): Promise<PosNegocio>;
   listarCuentas(negocioId: number, filtro?: { rol?: PosRol }): Promise<PosCuenta[]>;
   crearCuenta(negocioId: number, datos: CuentaInput): Promise<PosCuenta>;
@@ -124,14 +137,14 @@ export class PosPlatformService {
 
   async crearNegocio(actor: AuthenticatedUser, input: CrearNegocioInput) {
     const negocio = await this.run((p) => p.crearNegocio(input));
-    await this.record(actor, 'pos_business.created', negocio, { nombre: negocio.nombre, slug: negocio.slug, propietario: input.propietario.usuario });
+    await this.record(actor, 'pos_business.created', negocio, { nombre: negocio.nombre, slug: negocio.slug, plan: negocio.plan, propietario: input.propietario.usuario });
     return negocio;
   }
 
-  async actualizarNegocio(actor: AuthenticatedUser, id: number, cambios: { nombre?: string; estado?: PosEstado; clienteId?: string | null }) {
+  async actualizarNegocio(actor: AuthenticatedUser, id: number, cambios: CambiosNegocio) {
     const before = await this.run((p) => p.obtenerNegocio(id));
     const negocio = await this.run((p) => p.actualizarNegocio(id, cambios));
-    await this.record(actor, 'pos_business.updated', negocio, cambios, { nombre: before.nombre, estado: before.estado, clienteId: before.clienteId });
+    await this.record(actor, 'pos_business.updated', negocio, cambios, { nombre: before.nombre, estado: before.estado, plan: before.plan, clienteId: before.clienteId });
     return negocio;
   }
 

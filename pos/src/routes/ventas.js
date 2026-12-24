@@ -4,6 +4,11 @@ import { Venta } from '../models/Venta.js';
 import { Producto } from '../models/Producto.js';
 import { Cliente } from '../models/Cliente.js';
 import { requireAdmin, requirePermiso } from '../auth.js';
+import { incluyeCaja } from '../plataforma.js';
+import { contextoActual } from '../contexto.js';
+import { Pedido } from '../models/Pedido.js';
+import { aplicarStock, revertirStock } from '../stock.js';
+import { registrarMovimientos, totalDe } from '../tienda/pedidos.js';
 import { HttpError, numero, redondear2, serverError, texto } from '../utils.js';
 
 const router = Router();
@@ -38,46 +43,6 @@ function validarItems(raw) {
   });
 }
 
-/**
- * Aplica cambios de inventario { productoId: delta } (delta negativo = sale del inventario).
- * Cada descuento es atómico y solo ocurre si hay stock suficiente; si alguno falla
- * se revierten los que ya se aplicaron.
- */
-async function aplicarStock(deltas, nombres = {}) {
-  const aplicados = [];
-  try {
-    for (const [idStr, delta] of Object.entries(deltas)) {
-      const id = Number(idStr);
-      const d = redondearCantidad(delta);
-      if (!d) continue;
-      if (d < 0) {
-        const ok = await Producto.findOneAndUpdate({ id, stock: { $gte: -d } }, { $inc: { stock: d } });
-        if (!ok) {
-          const prod = await Producto.findOne({ id }).lean();
-          const nombre = prod?.nombre || nombres[id] || `#${id}`;
-          if (!prod) throw new HttpError(400, `El producto "${nombre}" ya no existe`);
-          throw new HttpError(400, `No hay stock suficiente para "${nombre}". Disponible: ${prod.stock ?? 0}, solicitado: ${-d}`);
-        }
-      } else {
-        await Producto.updateOne({ id }, { $inc: { stock: d } });
-      }
-      aplicados.push([id, d]);
-    }
-  } catch (err) {
-    for (const [id, d] of aplicados.reverse()) {
-      await Producto.updateOne({ id }, { $inc: { stock: -d } }).catch((e) => console.error('No se pudo revertir stock', id, e));
-    }
-    throw err;
-  }
-  return aplicados;
-}
-
-async function revertirStock(aplicados) {
-  for (const [id, d] of aplicados) {
-    await Producto.updateOne({ id }, { $inc: { stock: -d } }).catch((e) => console.error('No se pudo revertir stock', id, e));
-  }
-}
-
 router.get('/', async (req, res) => {
   try {
     const filtro = {};
@@ -100,6 +65,7 @@ router.get('/', async (req, res) => {
 
 router.post('/', requirePermiso('hacerVentas'), async (req, res) => {
   try {
+    if (!incluyeCaja(contextoActual().negocio)) throw new HttpError(403, 'Tu plan no incluye ventas de mostrador');
     const { items, cliente, clienteId, pagado } = req.body || {};
     const itemsVenta = validarItems(items);
 
@@ -170,6 +136,9 @@ router.put('/:id', requireAdmin, async (req, res) => {
 
     const itemsNuevos = validarItems(req.body?.items);
     const itemsViejos = venta.items || [];
+    // Lo vendido "bajo pedido" nunca salió del inventario: al corregir el ticket tampoco se mueve.
+    const sinInventario = new Set(itemsViejos.filter((it) => it.bajoPedido).map((it) => Number(it.id)));
+    for (const it of itemsNuevos) if (sinInventario.has(it.id)) it.bajoPedido = true;
 
     const costoPrevio = new Map(itemsViejos.map((it) => [Number(it.id), it.costo]));
     const ids = [...new Set(itemsNuevos.map((it) => it.id))];
@@ -185,8 +154,8 @@ router.put('/:id', requireAdmin, async (req, res) => {
 
     // Solo se mueve en inventario la diferencia entre el ticket original y el nuevo.
     const deltas = {};
-    for (const it of itemsViejos) if (it.id != null) deltas[it.id] = (deltas[it.id] || 0) + (Number(it.cantidad) || 0);
-    for (const it of itemsNuevos) deltas[it.id] = (deltas[it.id] || 0) - it.cantidad;
+    for (const it of itemsViejos) if (it.id != null && !it.bajoPedido) deltas[it.id] = (deltas[it.id] || 0) + (Number(it.cantidad) || 0);
+    for (const it of itemsNuevos) if (!it.bajoPedido) deltas[it.id] = (deltas[it.id] || 0) - it.cantidad;
     for (const id of Object.keys(deltas)) {
       if (deltas[id] > 0 && !(await Producto.exists({ id: Number(id) }))) delete deltas[id];
     }
@@ -194,7 +163,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
 
     try {
       venta.items = itemsNuevos;
-      venta.total = redondear2(itemsNuevos.reduce((s, it) => s + it.precio * it.cantidad, 0));
+      venta.total = totalDe(itemsNuevos, venta.envio);
       const excedente = redondear2(netoCobrado(venta) - venta.total);
       if (excedente > 0) {
         venta.reembolsos.push({ fecha: new Date().toISOString(), monto: excedente, motivo: 'Corrección de ticket' });
@@ -233,35 +202,50 @@ router.put('/:id/abonar', async (req, res) => {
   }
 });
 
-// Cancelar venta: regresa los productos al inventario y registra la devolución del dinero cobrado.
+/**
+ * Cancela una venta: regresa los productos al inventario y registra la devolución del dinero cobrado.
+ * Si salió de un pedido de la tienda en línea, el pedido queda cancelado también.
+ */
+export async function cancelarVenta(venta, usuario) {
+  if (venta.estado === 'cancelada') throw new HttpError(400, 'La venta ya estaba cancelada');
+  const deltas = {};
+  for (const it of venta.items || []) {
+    if (it.id != null && !it.bajoPedido && (await Producto.exists({ id: it.id }))) deltas[it.id] = (deltas[it.id] || 0) + (Number(it.cantidad) || 0);
+  }
+  const aplicados = await aplicarStock(deltas);
+  const ahora = new Date().toISOString();
+  try {
+    const neto = netoCobrado(venta);
+    if (neto > 0) venta.reembolsos.push({ fecha: ahora, monto: neto, motivo: 'Cancelación' });
+    venta.estado = 'cancelada';
+    venta.fechaCancelacion = ahora;
+    recalcularEstado(venta);
+    await venta.save();
+  } catch (err) {
+    await revertirStock(aplicados);
+    throw err;
+  }
+  if (venta.origen === 'tienda' && venta.pedidoId) {
+    const pedido = await Pedido.findOneAndUpdate(
+      { id: venta.pedidoId, origen: 'tienda' },
+      { $set: { estado: 'cancelado', fechaCancelacion: ahora, canceladoPor: usuario, 'tienda.estado': 'cancelado' }, $push: { 'tienda.historial': { estado: 'cancelado', fecha: ahora, usuario } } },
+      { returnDocument: 'after' }
+    ).lean();
+    if (pedido) await registrarMovimientos({ id: pedido.id, items: venta.items }, 'liberado', { usuario, ventaId: venta.id });
+  }
+  return venta;
+}
+
 router.post('/:id/cancelar', requireAdmin, async (req, res) => {
   try {
     const venta = await Venta.findOne({ id: Number(req.params.id) });
     if (!venta) return res.status(404).json({ error: 'Venta no encontrada' });
-    if (venta.estado === 'cancelada') return res.status(400).json({ error: 'La venta ya estaba cancelada' });
-
-    const deltas = {};
-    for (const it of venta.items || []) {
-      if (it.id != null && (await Producto.exists({ id: it.id }))) deltas[it.id] = (deltas[it.id] || 0) + (Number(it.cantidad) || 0);
-    }
-    const aplicados = await aplicarStock(deltas);
-    try {
-      const neto = netoCobrado(venta);
-      const ahora = new Date().toISOString();
-      if (neto > 0) venta.reembolsos.push({ fecha: ahora, monto: neto, motivo: 'Cancelación' });
-      venta.estado = 'cancelada';
-      venta.fechaCancelacion = ahora;
-      recalcularEstado(venta);
-      await venta.save();
-      res.json(venta.toObject());
-    } catch (err) {
-      await revertirStock(aplicados);
-      throw err;
-    }
+    await cancelarVenta(venta, texto(req.sesion?.nombre || req.sesion?.sub, 120));
+    res.json(venta.toObject());
   } catch (err) {
     serverError(res, err);
   }
 });
 
-export { aplicarStock, recalcularEstado, revertirStock, validarItems };
+export { recalcularEstado, validarItems };
 export default router;

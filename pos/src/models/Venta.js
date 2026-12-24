@@ -1,6 +1,6 @@
 import mongoose, { modeloNegocio } from '../mongoose.js';
 
-const itemSchema = new mongoose.Schema({ id: Number, nombre: String, precio: Number, cantidad: Number, costo: Number });
+const itemSchema = new mongoose.Schema({ id: Number, nombre: String, precio: Number, cantidad: Number, costo: Number, bajoPedido: Boolean });
 const movimientoSchema = new mongoose.Schema(
   { fecha: { type: String, required: true }, monto: { type: Number, required: true }, motivo: String },
   { _id: false }
@@ -29,6 +29,11 @@ const schema = new mongoose.Schema({
   usuarioNombre: String,
   /** Pedido del que salió la venta (cuando se cobró en caja). */
   pedidoId: Number,
+  /** 'tienda' si viene de la tienda en línea (sin valor en las ventas de mostrador). */
+  origen: String,
+  metodoPago: String,
+  /** Costo de envío cobrado: forma parte del total. */
+  envio: Number,
 });
 
 schema.index({ fecha: -1 });

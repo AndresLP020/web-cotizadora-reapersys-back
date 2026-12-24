@@ -4,7 +4,7 @@ import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsMongoId, IsOptional, IsString, Length, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { AdminRoute, CurrentUser } from '../security/admin.guard';
 import type { AuthenticatedUser } from '../security/auth.types';
-import { PosPlatformService, type PosEstado, type PosRol } from './pos-platform.service';
+import { PosPlatformService, type PosEstado, type PosPlan, type PosRol } from './pos-platform.service';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const toInt = ({ value }: { value: unknown }) => (typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value);
@@ -38,6 +38,7 @@ class CrearNegocioDto {
   @Transform(trim) @IsString() @Length(2, 120) nombre!: string;
   @IsOptional() @Transform(trim) @Matches(/^[a-z0-9-]{1,40}$/, { message: 'Identificador: minúsculas, números y guiones.' }) slug?: string;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsMongoId() clienteId?: string | null;
+  @IsOptional() @IsIn(['pos', 'tienda', 'combinada']) plan?: PosPlan;
   @IsString() @Length(8, 128, { message: 'La contraseña del modo administrador debe tener entre 8 y 128 caracteres.' }) adminPassword!: string;
   @ValidateNested() @Type(() => PropietarioDto) propietario!: PropietarioDto;
 }
@@ -45,6 +46,7 @@ class CrearNegocioDto {
 class ActualizarNegocioDto {
   @IsOptional() @Transform(trim) @IsString() @Length(2, 120) nombre?: string;
   @IsOptional() @IsIn(['activo', 'suspendido']) estado?: PosEstado;
+  @IsOptional() @IsIn(['pos', 'tienda', 'combinada']) plan?: PosPlan;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsMongoId() clienteId?: string | null;
 }
 
@@ -96,7 +98,7 @@ export class PosAdminController {
   }
 
   @Patch('negocios/:id')
-  @ApiOperation({ summary: 'Cambia el nombre, el cliente o el estado (activo / suspendido) del negocio.' })
+  @ApiOperation({ summary: 'Cambia el nombre, el cliente, el plan o el estado (activo / suspendido) del negocio.' })
   actualizar(@CurrentUser() user: AuthenticatedUser, @Param() { id }: NegocioParam, @Body() dto: ActualizarNegocioDto) {
     return this.pos.actualizarNegocio(user, id, dto);
   }

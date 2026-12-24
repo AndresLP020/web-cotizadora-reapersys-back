@@ -4,12 +4,25 @@ import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { RequestHandler } from 'express';
 import { API_PREFIX } from '../app.setup';
+import { NotificationsService } from '../modules/notifications/notifications.service';
 import { type PosPlataforma, PosPlatformService } from './pos-platform.service';
 
 /** Prefijo de la API del punto de venta (fuera del versionado /api/v1 de NestJS). */
 export const POS_PREFIX = `/${API_PREFIX}/pos`;
 
+interface PedidoTiendaAviso {
+  negocio: string;
+  slug: string;
+  correo: string;
+  folio: string;
+  total: number;
+  productos: number;
+  entrega: string;
+  metodoPago: string;
+}
+
 type PosModule = {
+  alCrearPedidoTienda: (fn: (aviso: PedidoTiendaAviso) => Promise<void>) => void;
   crearPosApp: () => RequestHandler;
   iniciarPos: () => Promise<void>;
   detenerPos: () => Promise<void>;
@@ -44,6 +57,12 @@ export async function mountPos(app: NestExpressApplication): Promise<void> {
   app.use(POS_PREFIX, pos.crearPosApp());
   // El panel administrativo (/api/v1/admin/pos) gestiona negocios y cuentas con estas funciones.
   app.get(PosPlatformService).attach(pos.plataforma);
+
+  // Los pedidos de la tienda en línea se avisan con la misma cola de correo del resto del sistema.
+  const notifications = app.get(NotificationsService, { strict: false });
+  pos.alCrearPedidoTienda((p) =>
+    notifications.scheduleForStoreOrder(p.correo, p.slug, { store: p.negocio, folio: p.folio, totalCents: Math.round(p.total * 100), items: p.productos, delivery: p.entrega, payment: p.metodoPago }),
+  );
 
   const httpServer = app.getHttpServer() as { once(event: 'close', listener: () => void): void };
   httpServer.once('close', () => void pos.detenerPos().catch(() => undefined));

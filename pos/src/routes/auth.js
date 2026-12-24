@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { esHash, firmarToken, hashPassword, limiteIntentos, tokenAdmin, verificarPassword } from '../auth.js';
 import { contextoActual } from '../contexto.js';
 import { PERMISOS_PROPIETARIO, normalizarPermisos } from '../permisos.js';
-import { actualizarHashCuenta, buscarCuentaPorUsuario, buscarNegocio } from '../plataforma.js';
+import { actualizarHashCuenta, buscarCuentaPorUsuario, buscarNegocio, planDe } from '../plataforma.js';
 import { serverError } from '../utils.js';
 
 const limiteLogin = limiteIntentos('login');
@@ -16,7 +16,7 @@ function usuarioDeSesion(sesion, negocio) {
     email: sesion.sub,
     principal: sesion.principal,
     permisos: sesion.permisos,
-    negocio: { id: negocio.id, nombre: negocio.nombre },
+    negocio: { id: negocio.id, nombre: negocio.nombre, plan: planDe(negocio) },
   };
 }
 

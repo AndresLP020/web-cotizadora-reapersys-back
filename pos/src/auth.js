@@ -70,6 +70,16 @@ export function verificarToken(token) {
   }
 }
 
+/** Token firmado para un solo fin (ver un archivo privado, vista previa de la tienda). */
+export function firmarUso(uso, datos, horas) {
+  return firmarToken({ ...datos, uso }, horas);
+}
+
+export function verificarUso(uso, token) {
+  const datos = verificarToken(token);
+  return datos?.uso === uso ? datos : null;
+}
+
 export function tokenAdmin(sesion) {
   const exp = Math.min(sesion.exp, Date.now() + HORAS_ADMIN * 3600 * 1000);
   return firmarToken({ ...sesion, admin: true, exp });
@@ -83,7 +93,8 @@ export function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   const sesion = verificarToken(token);
-  if (!sesion) return res.status(401).json({ error: 'Sesión no válida o expirada. Inicia sesión de nuevo.' });
+  // Los tokens de archivos y de vista previa llevan `uso` y no sirven para iniciar sesión.
+  if (!sesion || sesion.uso) return res.status(401).json({ error: 'Sesión no válida o expirada. Inicia sesión de nuevo.' });
   req.sesion = sesion;
   next();
 }
@@ -138,3 +149,22 @@ setInterval(() => {
   const ahora = Date.now();
   for (const [k, reg] of intentos) if (reg.reinicio < ahora) intentos.delete(k);
 }, VENTANA_MS).unref();
+
+/** Límite de peticiones por IP para las rutas públicas (en memoria). */
+export function limitePeticiones(clave, max, ventanaMs) {
+  return (req, res, next) => {
+    const k = `lim:${clave}:${req.ip}`;
+    const ahora = Date.now();
+    let reg = intentos.get(k);
+    if (!reg || reg.reinicio < ahora) {
+      reg = { fallos: 0, reinicio: ahora + ventanaMs };
+      intentos.set(k, reg);
+    }
+    reg.fallos += 1;
+    if (reg.fallos > max) {
+      res.setHeader('Retry-After', String(Math.ceil((reg.reinicio - ahora) / 1000)));
+      return res.status(429).json({ error: 'Demasiadas peticiones. Espera un momento e inténtalo de nuevo.' });
+    }
+    next();
+  };
+}

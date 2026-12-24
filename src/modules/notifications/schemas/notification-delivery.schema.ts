@@ -19,6 +19,8 @@ export const DELIVERY_KINDS = [
   'admin_billing_digest',
   /** Aviso interno de un comentario de cliente pendiente de moderar. */
   'admin_new_testimonial',
+  /** Aviso a un negocio de un pedido nuevo en su tienda en línea. */
+  'store_new_order',
 ] as const;
 export type DeliveryKind = (typeof DELIVERY_KINDS)[number];
 
@@ -51,6 +53,29 @@ export class DeliveryEvent {
 }
 const DeliveryEventSchema = SchemaFactory.createForClass(DeliveryEvent);
 
+/** Datos del pedido que se avisa. Vive en la base del negocio, así que se copia lo necesario (sin datos del cliente). */
+@Schema({ _id: false })
+export class StoreOrderNotice {
+  @Prop({ required: true, maxlength: 100 })
+  store!: string;
+
+  @Prop({ required: true, maxlength: 20 })
+  folio!: string;
+
+  @Prop({ required: true })
+  totalCents!: number;
+
+  @Prop({ required: true })
+  items!: number;
+
+  @Prop({ required: true, maxlength: 20 })
+  delivery!: string;
+
+  @Prop({ required: true, maxlength: 20 })
+  payment!: string;
+}
+const StoreOrderNoticeSchema = SchemaFactory.createForClass(StoreOrderNotice);
+
 /** Cola persistente de envíos con reintentos e idempotencia. */
 @Schema({ collection: 'notification_deliveries', timestamps: true })
 export class NotificationDelivery {
@@ -79,6 +104,9 @@ export class NotificationDelivery {
 
   @Prop({ type: Types.ObjectId, ref: 'Testimonial' })
   testimonial?: Types.ObjectId;
+
+  @Prop({ type: StoreOrderNoticeSchema })
+  storeOrder?: StoreOrderNotice;
 
   @Prop({ required: true, maxlength: 254 })
   recipient!: string;
